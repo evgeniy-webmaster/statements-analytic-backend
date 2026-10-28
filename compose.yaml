@@ -1,0 +1,41 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    # Ключевая директива для rootless Podman (аналог --userns=keep-id).
+    # Гарантирует, что node_modules и папка dist будут принадлежать твоему пользователю, а не root.
+    userns_mode: keep-id
+    volumes:
+      - .:/app
+      - cache:/home/node/.cache
+      - npm-cache:/home/node/.npm
+    ports:
+      - '3000:3000'
+    environment:
+      - NODE_ENV=development
+      - MONGO_URL=mongodb://mongo:27017/statement_analytic
+      # Иногда inotify события не пробрасываются из хоста в контейнер.
+      # Раскомментируй, если tsx watch перестанет перезагружать приложение при сохранении файлов.
+      # - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      mongo:
+        condition: service_healthy
+    command: bash -c "npm run dev"
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  cache:
+  npm-cache:
+  mongo-data:

@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -e
+
+podman compose exec -T dev npm run typecheck
+podman compose exec -T dev npx lint-staged

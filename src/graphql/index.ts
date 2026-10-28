@@ -1,0 +1,47 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { healthResolvers } from '../modules/health/resolvers.js';
+
+const baseSchema = `
+"""
+Служебный корневой тип запросов. Поля добавляются модулями через \`extend type Query\`.
+"""
+type Query {
+  """
+  Техническое поле-заглушка, необходимое GraphQL для наличия корневого Query.
+  """
+  _empty: Boolean
+}
+
+"""
+Служебный корневой тип мутаций. Поля добавляются модулями через \`extend type Mutation\`.
+"""
+type Mutation {
+  """
+  Техническое поле-заглушка, необходимое GraphQL для наличия корневого Mutation.
+  """
+  _empty: Boolean
+}
+`;
+
+function loadModuleSchemas(): string {
+  const modulesDirectory = join(import.meta.dirname, '..', 'modules');
+
+  return readdirSync(modulesDirectory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((entry) => readFileSync(join(modulesDirectory, entry.name, 'schema.graphql'), 'utf8'))
+    .join('\n');
+}
+
+export const schema = `${baseSchema}\n${loadModuleSchemas()}`;
+
+export const resolvers = {
+  Query: {
+    _empty: (): boolean => true,
+    ...healthResolvers.Query,
+  },
+  Mutation: {
+    _empty: (): boolean => true,
+  },
+};
