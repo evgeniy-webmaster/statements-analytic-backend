@@ -19,3 +19,21 @@ export function unauthenticatedError(): GraphQLError {
     extensions: { code: 'UNAUTHENTICATED' },
   });
 }
+
+export function forbiddenError(): GraphQLError {
+  return new GraphQLError('Access denied', {
+    extensions: { code: 'FORBIDDEN' },
+  });
+}
+
+export function notFoundError(resource: string): GraphQLError {
+  return new GraphQLError(`${resource} not found`, {
+    extensions: { code: 'NOT_FOUND' },
+  });
+}
+
+export function conflictError(message: string): GraphQLError {
+  return new GraphQLError(message, {
+    extensions: { code: 'CONFLICT' },
+  });
+}

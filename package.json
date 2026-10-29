@@ -20,6 +20,7 @@
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "keys:generate": "node scripts/generate-keys.mjs",
+    "token:generate": "node --env-file-if-exists=.env scripts/generate-token.mjs",
     "prepare": "husky"
   },
   "lint-staged": {

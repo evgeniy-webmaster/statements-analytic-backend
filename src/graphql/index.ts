@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { healthResolvers } from '../modules/health/resolvers.js';
+import { sourceResolvers } from '../modules/sources/resolvers.js';
+import { statementResolvers } from '../modules/statements/resolvers.js';
 
 const baseSchema = `
 """
@@ -40,8 +42,12 @@ export const resolvers = {
   Query: {
     _empty: (): boolean => true,
     ...healthResolvers.Query,
+    ...sourceResolvers.Query,
+    ...statementResolvers.Query,
   },
   Mutation: {
     _empty: (): boolean => true,
+    ...sourceResolvers.Mutation,
   },
+  Source: sourceResolvers.Source,
 };
