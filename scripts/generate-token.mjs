@@ -9,7 +9,7 @@ const usage = `Usage: npm run token:generate -- [options]
 Options:
   --sub <value>     JWT subject (default: debug-user)
   --roles <list>    Comma-separated roles (default: user)
-  --ttl <seconds>   Token lifetime in seconds (default: 3600)
+  --ttl <seconds>   Token lifetime in seconds (default: 99999999)
   --help            Show this help
 
 Environment:
@@ -32,7 +32,7 @@ function main() {
       options: {
         sub: { type: 'string', default: 'debug-user' },
         roles: { type: 'string', default: 'user' },
-        ttl: { type: 'string', default: '3600' },
+        ttl: { type: 'string', default: '99999999' },
         help: { type: 'boolean', default: false },
       },
     });

@@ -12,6 +12,21 @@ export const statementListInputSchema = z
 
 export type StatementListInput = z.infer<typeof statementListInputSchema>;
 
+export const sourceStatementListInputSchema = z
+  .object({
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    offset: offsetSchema,
+  })
+  .strict();
+
+export type SourceStatementListInput = z.infer<typeof sourceStatementListInputSchema>;
+
 export const statementDocumentSchema = z
   .object({
     _id: z.instanceof(ObjectId),
@@ -44,7 +59,7 @@ export const statementPageSchema = z
   .object({
     items: z.array(statementSchema),
     total: z.number().int().nonnegative(),
-    limit: z.number().int().positive(),
+    limit: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative(),
   })
   .strict();

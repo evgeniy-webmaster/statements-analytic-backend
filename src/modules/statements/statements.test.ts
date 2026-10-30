@@ -11,6 +11,10 @@ interface SourceIdData {
 interface StatementData {
   readonly id: string;
   readonly sourceId: string;
+  readonly source: {
+    readonly id: string;
+    readonly title: string;
+  };
   readonly text: string;
   readonly subtext: string | null;
   readonly sourceSegments: ReadonlyArray<string>;
@@ -27,6 +31,21 @@ interface StatementPageData {
   };
 }
 
+interface SourceStatementsData {
+  readonly source: {
+    readonly id: string;
+    readonly statements: {
+      readonly items: ReadonlyArray<{
+        readonly id: string;
+        readonly text: string;
+      }>;
+      readonly total: number;
+      readonly limit: number;
+      readonly offset: number;
+    };
+  } | null;
+}
+
 const CREATE_SOURCE_MUTATION = `
   mutation CreateSource($input: CreateSourceInput!) {
     createSource(input: $input) {
@@ -41,6 +60,10 @@ const STATEMENTS_QUERY = `
       items {
         id
         sourceId
+        source {
+          id
+          title
+        }
         text
         subtext
         sourceSegments
@@ -50,6 +73,23 @@ const STATEMENTS_QUERY = `
       total
       limit
       offset
+    }
+  }
+`;
+
+const SOURCE_STATEMENTS_QUERY = `
+  query SourceStatements($id: ID!, $limit: Int, $offset: Int) {
+    source(id: $id) {
+      id
+      statements(limit: $limit, offset: $offset) {
+        items {
+          id
+          text
+        }
+        total
+        limit
+        offset
+      }
     }
   }
 `;
@@ -150,6 +190,52 @@ describe('statements GraphQL module [integration]', () => {
     ]);
     expect(response.data?.statements.items[0]?.sourceSegments).toEqual(['Цитата 2', 'Цитата 3']);
     expect(response.data?.statements.items[0]?.subtext).toBe('Сарказм');
+    expect(response.data?.statements.items[0]?.source).toMatchObject({
+      id: sourceId,
+      title: 'Источник',
+    });
+  });
+
+  it('returns the full statements list through the source relation without a limit', async () => {
+    const sourceId = await createSource();
+    await seedStatements(sourceId);
+
+    const response = await testApp.graphql<SourceStatementsData>(
+      SOURCE_STATEMENTS_QUERY,
+      { id: sourceId },
+      userToken,
+    );
+
+    expect(response.errors).toBeUndefined();
+    expect(response.data?.source?.id).toBe(sourceId);
+    expect(response.data?.source?.statements.total).toBe(3);
+    expect(response.data?.source?.statements.limit).toBe(3);
+    expect(response.data?.source?.statements.offset).toBe(0);
+    expect(response.data?.source?.statements.items.map((item) => item.text)).toEqual([
+      'Первый тезис',
+      'Второй тезис',
+      'Третий тезис',
+    ]);
+  });
+
+  it('paginates statements through the source relation when a limit is provided', async () => {
+    const sourceId = await createSource();
+    await seedStatements(sourceId);
+
+    const response = await testApp.graphql<SourceStatementsData>(
+      SOURCE_STATEMENTS_QUERY,
+      { id: sourceId, limit: 2, offset: 1 },
+      userToken,
+    );
+
+    expect(response.errors).toBeUndefined();
+    expect(response.data?.source?.statements.total).toBe(3);
+    expect(response.data?.source?.statements.limit).toBe(2);
+    expect(response.data?.source?.statements.offset).toBe(1);
+    expect(response.data?.source?.statements.items.map((item) => item.text)).toEqual([
+      'Второй тезис',
+      'Третий тезис',
+    ]);
   });
 
   it('hides statements of a foreign source from a user', async () => {

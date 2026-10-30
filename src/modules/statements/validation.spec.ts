@@ -1,6 +1,10 @@
 import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
-import { statementDocumentSchema, statementListInputSchema } from './validation.js';
+import {
+  sourceStatementListInputSchema,
+  statementDocumentSchema,
+  statementListInputSchema,
+} from './validation.js';
 
 describe('statementListInputSchema', () => {
   it('accepts a valid source id and applies pagination defaults', () => {
@@ -21,6 +25,23 @@ describe('statementListInputSchema', () => {
     expect(() =>
       statementListInputSchema.parse({ sourceId: new ObjectId().toHexString(), userId: 'user-2' }),
     ).toThrow();
+  });
+});
+
+describe('sourceStatementListInputSchema', () => {
+  it('leaves the limit undefined when it is omitted or null', () => {
+    expect(sourceStatementListInputSchema.parse({})).toEqual({
+      limit: undefined,
+      offset: 0,
+    });
+    expect(sourceStatementListInputSchema.parse({ limit: null })).toEqual({
+      limit: undefined,
+      offset: 0,
+    });
+  });
+
+  it('rejects a limit above the maximum', () => {
+    expect(() => sourceStatementListInputSchema.parse({ limit: 101 })).toThrow();
   });
 });
 

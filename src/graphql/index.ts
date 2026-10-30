@@ -49,5 +49,9 @@ export const resolvers = {
     _empty: (): boolean => true,
     ...sourceResolvers.Mutation,
   },
-  Source: sourceResolvers.Source,
+  Source: {
+    ...sourceResolvers.Source,
+    ...statementResolvers.Source,
+  },
+  Statement: statementResolvers.Statement,
 };
