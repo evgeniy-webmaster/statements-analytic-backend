@@ -1,14 +1,12 @@
 import { ObjectId, type Db, type Filter } from 'mongodb';
 import type { AccessScope } from '../../graphql/authorization.js';
 import { notFoundError } from '../../graphql/errors.js';
-import { toSource } from '../sources/service.js';
-import { sourceDocumentSchema, type Source } from '../sources/validation.js';
 import {
-  statementPageSchema,
+  statementDocumentSchema,
   statementSchema,
   type Statement,
   type StatementDocument,
-  type StatementPage,
+  type UpdateStatementTextInput,
 } from './validation.js';
 
 const STATEMENTS_COLLECTION = 'statements';
@@ -16,26 +14,23 @@ const SOURCES_COLLECTION = 'sources';
 
 export interface StatementsServiceDependencies {
   readonly db: Db;
-}
-
-export interface StatementListQuery {
-  readonly sourceId: string;
-  readonly limit?: number;
-  readonly offset: number;
+  readonly now?: () => Date;
 }
 
 export interface StatementsService {
-  readonly list: (input: StatementListQuery, scope: AccessScope) => Promise<StatementPage>;
-  readonly findSource: (sourceId: string, scope: AccessScope) => Promise<Source>;
+  readonly listBySource: (sourceId: string, scope: AccessScope) => Promise<Statement[]>;
+  readonly updateText: (input: UpdateStatementTextInput, scope: AccessScope) => Promise<Statement>;
 }
 
 export function toStatement(document: StatementDocument): Statement {
   return statementSchema.parse({
     id: document._id.toHexString(),
     sourceId: document.sourceId.toHexString(),
+    authorId: document.authorId?.toHexString() ?? null,
     text: document.text,
     subtext: document.subtext,
     sourceSegments: document.sourceSegments,
+    order: document.order,
     createdAt: document.createdAt.toISOString(),
     updatedAt: document.updatedAt.toISOString(),
   });
@@ -47,46 +42,55 @@ export function createStatementsService(
   const statements = dependencies.db.collection<StatementDocument>(STATEMENTS_COLLECTION);
   const sources = dependencies.db.collection(SOURCES_COLLECTION);
 
+  function currentDate(): Date {
+    return dependencies.now?.() ?? new Date();
+  }
+
+  async function ensureSourceAccess(sourceId: string, scope: AccessScope): Promise<void> {
+    const source = await sources.findOne(
+      {
+        _id: new ObjectId(sourceId),
+        isArchived: false,
+        ...(scope.isAdmin ? {} : { userId: scope.userId }),
+      },
+      { projection: { _id: 1 } },
+    );
+
+    if (source === null) {
+      throw notFoundError('Source');
+    }
+  }
+
   return {
-    async list(input: StatementListQuery, scope: AccessScope): Promise<StatementPage> {
-      const source = await sources.findOne(
-        {
-          _id: new ObjectId(input.sourceId),
-          ...(scope.isAdmin ? {} : { userId: scope.userId }),
-        },
-        { projection: { _id: 1 } },
-      );
+    async listBySource(sourceId: string, scope: AccessScope): Promise<Statement[]> {
+      await ensureSourceAccess(sourceId, scope);
 
-      if (source === null) {
-        throw notFoundError('Source');
-      }
+      const filter: Filter<StatementDocument> = { sourceId: new ObjectId(sourceId) };
+      const documents = await statements.find(filter).sort({ order: 1, _id: 1 }).toArray();
 
-      const filter: Filter<StatementDocument> = { sourceId: new ObjectId(input.sourceId) };
-      const total = await statements.countDocuments(filter);
-      const cursor = statements.find(filter).sort({ createdAt: 1, _id: 1 }).skip(input.offset);
-      const documents = await (
-        input.limit === undefined ? cursor : cursor.limit(input.limit)
-      ).toArray();
-
-      return statementPageSchema.parse({
-        items: documents.map(toStatement),
-        total,
-        limit: input.limit ?? documents.length,
-        offset: input.offset,
-      });
+      return documents.map(toStatement);
     },
 
-    async findSource(sourceId: string, scope: AccessScope): Promise<Source> {
-      const document = await sources.findOne({
-        _id: new ObjectId(sourceId),
-        ...(scope.isAdmin ? {} : { userId: scope.userId }),
-      });
+    async updateText(input: UpdateStatementTextInput, scope: AccessScope): Promise<Statement> {
+      const existing = await statements.findOne({ _id: new ObjectId(input.id) });
 
-      if (document === null) {
-        throw notFoundError('Source');
+      if (existing === null) {
+        throw notFoundError('Statement');
       }
 
-      return toSource(sourceDocumentSchema.parse(document));
+      await ensureSourceAccess(existing.sourceId.toHexString(), scope);
+
+      const document = await statements.findOneAndUpdate(
+        { _id: existing._id },
+        { $set: { text: input.text, updatedAt: currentDate() } },
+        { returnDocument: 'after' },
+      );
+
+      if (document === null) {
+        throw notFoundError('Statement');
+      }
+
+      return toStatement(statementDocumentSchema.parse(document));
     },
   };
 }

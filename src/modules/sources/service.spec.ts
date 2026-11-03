@@ -11,7 +11,6 @@ function createDocument(overrides: Partial<SourceDocument> = {}): SourceDocument
     title: 'Заголовок',
     userId: 'user-1',
     type: 'text',
-    authorId: null,
     text: 'Текст',
     processingStatus: 'new',
     createdAt,
@@ -30,10 +29,9 @@ describe('toSource', () => {
       id: document._id.toHexString(),
       title: 'Заголовок',
       userId: 'user-1',
-      type: 'TEXT',
-      authorId: null,
+      type: 'text',
       text: 'Текст',
-      processingStatus: 'NEW',
+      processingStatus: 'new',
       createdAt: createdAt.toISOString(),
       updatedAt: createdAt.toISOString(),
       processedAt: null,
@@ -41,19 +39,16 @@ describe('toSource', () => {
     });
   });
 
-  it('maps authorId, processedAt and enum values', () => {
-    const authorId = new ObjectId();
+  it('maps processedAt, status and archive flags', () => {
     const processedAt = new Date('2026-02-02T00:00:00.000Z');
     const document = createDocument({
       processingStatus: 'processed',
       processedAt,
-      authorId,
       isArchived: true,
     });
 
     expect(toSource(document)).toMatchObject({
-      authorId: authorId.toHexString(),
-      processingStatus: 'PROCESSED',
+      processingStatus: 'processed',
       processedAt: processedAt.toISOString(),
       isArchived: true,
     });

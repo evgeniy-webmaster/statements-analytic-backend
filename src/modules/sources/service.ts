@@ -5,36 +5,15 @@ import type { ProcessingQueue } from './processing-queue.js';
 import {
   processingStatusSchema,
   sourceDocumentSchema,
-  sourcePageSchema,
   sourceSchema,
   type CreateSourceInput,
-  type ProcessingStatus,
-  type ProcessingStatusGraphQL,
   type Source,
   type SourceDocument,
-  type SourceListInput,
-  type SourcePage,
-  type SourceType,
-  type SourceTypeGraphQL,
   type UpdateSourceTextInput,
   type UpdateSourceTitleInput,
 } from './validation.js';
 
 const SOURCES_COLLECTION = 'sources';
-
-const SOURCE_TYPE_TO_GRAPHQL: Record<SourceType, SourceTypeGraphQL> = {
-  text: 'TEXT',
-};
-
-const SOURCE_TYPE_FROM_GRAPHQL: Record<SourceTypeGraphQL, SourceType> = {
-  TEXT: 'text',
-};
-
-const PROCESSING_STATUS_TO_GRAPHQL: Record<ProcessingStatus, ProcessingStatusGraphQL> = {
-  new: 'NEW',
-  processing: 'PROCESSING',
-  processed: 'PROCESSED',
-};
 
 export interface SourcesServiceDependencies {
   readonly db: Db;
@@ -43,13 +22,13 @@ export interface SourcesServiceDependencies {
 }
 
 export interface SourcesService {
-  readonly list: (input: SourceListInput, scope: AccessScope) => Promise<SourcePage>;
-  readonly findById: (id: string, scope: AccessScope) => Promise<Source>;
+  readonly list: (scope: AccessScope) => Promise<Source[]>;
+  readonly findById: (id: string, scope: AccessScope) => Promise<Source | null>;
   readonly create: (input: CreateSourceInput, scope: AccessScope) => Promise<Source>;
   readonly updateTitle: (input: UpdateSourceTitleInput, scope: AccessScope) => Promise<Source>;
   readonly updateText: (input: UpdateSourceTextInput, scope: AccessScope) => Promise<Source>;
   readonly startProcessing: (id: string, scope: AccessScope) => Promise<Source>;
-  readonly setArchived: (id: string, isArchived: boolean, scope: AccessScope) => Promise<Source>;
+  readonly archive: (id: string, scope: AccessScope) => Promise<boolean>;
 }
 
 export function toSource(document: SourceDocument): Source {
@@ -57,10 +36,9 @@ export function toSource(document: SourceDocument): Source {
     id: document._id.toHexString(),
     title: document.title,
     userId: document.userId,
-    type: SOURCE_TYPE_TO_GRAPHQL[document.type],
-    authorId: document.authorId?.toHexString() ?? null,
+    type: document.type,
     text: document.text,
-    processingStatus: PROCESSING_STATUS_TO_GRAPHQL[document.processingStatus],
+    processingStatus: document.processingStatus,
     createdAt: document.createdAt.toISOString(),
     updatedAt: document.updatedAt.toISOString(),
     processedAt: document.processedAt?.toISOString() ?? null,
@@ -76,6 +54,10 @@ function sourceFilter(id: string, scope: AccessScope): Filter<SourceDocument> {
   return { _id: new ObjectId(id), ...ownerFilter(scope) };
 }
 
+function querySourceFilter(id: string, scope: AccessScope): Filter<SourceDocument> {
+  return { ...sourceFilter(id, scope), isArchived: false };
+}
+
 export function createSourcesService(dependencies: SourcesServiceDependencies): SourcesService {
   const collection = dependencies.db.collection<SourceDocument>(SOURCES_COLLECTION);
 
@@ -84,34 +66,20 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
   }
 
   return {
-    async list(input: SourceListInput, scope: AccessScope): Promise<SourcePage> {
-      const filter: Filter<SourceDocument> = { ...ownerFilter(scope) };
-
-      if (input.isArchived !== undefined) {
-        filter.isArchived = input.isArchived;
-      }
-
-      const total = await collection.countDocuments(filter);
+    async list(scope: AccessScope): Promise<Source[]> {
       const documents = await collection
-        .find(filter)
-        .sort({ createdAt: -1, _id: -1 })
-        .skip(input.offset)
-        .limit(input.limit)
+        .find({ ...ownerFilter(scope), isArchived: false })
+        .sort({ updatedAt: -1, createdAt: -1, _id: -1 })
         .toArray();
 
-      return sourcePageSchema.parse({
-        items: documents.map(toSource),
-        total,
-        limit: input.limit,
-        offset: input.offset,
-      });
+      return documents.map(toSource);
     },
 
-    async findById(id: string, scope: AccessScope): Promise<Source> {
-      const document = await collection.findOne(sourceFilter(id, scope));
+    async findById(id: string, scope: AccessScope): Promise<Source | null> {
+      const document = await collection.findOne(querySourceFilter(id, scope));
 
       if (document === null) {
-        throw notFoundError('Source');
+        return null;
       }
 
       return toSource(sourceDocumentSchema.parse(document));
@@ -123,8 +91,7 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
         _id: new ObjectId(),
         title: input.title,
         userId: scope.userId,
-        type: SOURCE_TYPE_FROM_GRAPHQL[input.type],
-        authorId: null,
+        type: input.type,
         text: input.text,
         processingStatus: 'new',
         createdAt: now,
@@ -219,19 +186,18 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
       return toSource(sourceDocumentSchema.parse(document));
     },
 
-    async setArchived(id: string, isArchived: boolean, scope: AccessScope): Promise<Source> {
-      const update: UpdateFilter<SourceDocument> = {
-        $set: { isArchived },
-      };
-      const document = await collection.findOneAndUpdate(sourceFilter(id, scope), update, {
-        returnDocument: 'after',
-      });
+    async archive(id: string, scope: AccessScope): Promise<boolean> {
+      const document = await collection.findOneAndUpdate(
+        sourceFilter(id, scope),
+        { $set: { isArchived: true } },
+        { returnDocument: 'after' },
+      );
 
       if (document === null) {
         throw notFoundError('Source');
       }
 
-      return toSource(sourceDocumentSchema.parse(document));
+      return true;
     },
   };
 }

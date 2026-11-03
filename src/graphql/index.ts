@@ -43,14 +43,13 @@ export const resolvers = {
     _empty: (): boolean => true,
     ...healthResolvers.Query,
     ...sourceResolvers.Query,
-    ...statementResolvers.Query,
   },
   Mutation: {
     _empty: (): boolean => true,
     ...sourceResolvers.Mutation,
+    ...statementResolvers.Mutation,
   },
   Source: {
-    ...sourceResolvers.Source,
     ...statementResolvers.Source,
   },
   Statement: statementResolvers.Statement,

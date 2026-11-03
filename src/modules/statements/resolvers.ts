@@ -3,24 +3,15 @@ import { requireSourceAccess } from '../../graphql/authorization.js';
 import type { GraphQLContext } from '../../graphql/context.js';
 import { toValidationGraphQLError } from '../../graphql/errors.js';
 import { objectIdSchema } from '../../graphql/validation.js';
+import { createAuthorsService } from '../authors/service.js';
+import type { Author } from '../authors/validation.js';
 import type { Source } from '../sources/validation.js';
 import { createStatementsService, type StatementsService } from './service.js';
-import {
-  sourceStatementListInputSchema,
-  statementListInputSchema,
-  type Statement,
-  type StatementPage,
-} from './validation.js';
+import { updateStatementTextInputSchema, type Statement } from './validation.js';
 
-interface StatementListArgs {
-  readonly sourceId: string;
-  readonly limit?: number;
-  readonly offset?: number;
-}
-
-interface SourceStatementsArgs {
-  readonly limit?: number;
-  readonly offset?: number;
+interface UpdateStatementTextArgs {
+  readonly id: string;
+  readonly text: string;
 }
 
 async function withValidation<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
@@ -40,34 +31,33 @@ function createService(context: GraphQLContext): StatementsService {
 }
 
 export const statementResolvers = {
-  Query: {
-    statements: async (
-      _parent: unknown,
-      args: StatementListArgs,
-      context: GraphQLContext,
-    ): Promise<StatementPage> => {
-      const scope = requireSourceAccess(context.user);
-
-      return withValidation(async () =>
-        createService(context).list(statementListInputSchema.parse(args), scope),
-      );
-    },
-  },
-
   Source: {
     statements: async (
       parent: Source,
-      args: SourceStatementsArgs,
+      _args: unknown,
       context: GraphQLContext,
-    ): Promise<StatementPage> => {
+    ): Promise<Statement[]> => {
+      const scope = requireSourceAccess(context.user);
+
+      return withValidation(async () => {
+        const sourceId = objectIdSchema.parse(parent.id);
+
+        return createService(context).listBySource(sourceId, scope);
+      });
+    },
+  },
+
+  Mutation: {
+    updateStatementText: async (
+      _parent: unknown,
+      args: UpdateStatementTextArgs,
+      context: GraphQLContext,
+    ): Promise<Statement> => {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () =>
-        createService(context).list(
-          {
-            sourceId: parent.id,
-            ...sourceStatementListInputSchema.parse(args),
-          },
+        createService(context).updateText(
+          updateStatementTextInputSchema.parse({ id: args.id, text: args.text }),
           scope,
         ),
       );
@@ -75,14 +65,16 @@ export const statementResolvers = {
   },
 
   Statement: {
-    source: async (parent: Statement, _args: unknown, context: GraphQLContext): Promise<Source> => {
-      const scope = requireSourceAccess(context.user);
+    author: async (
+      parent: Statement,
+      _args: unknown,
+      context: GraphQLContext,
+    ): Promise<Author | null> => {
+      if (parent.authorId === null) {
+        return null;
+      }
 
-      return withValidation(async () => {
-        const sourceId = objectIdSchema.parse(parent.sourceId);
-
-        return createService(context).findSource(sourceId, scope);
-      });
+      return createAuthorsService(context.app.mongo.db).findById(parent.authorId);
     },
   },
 };

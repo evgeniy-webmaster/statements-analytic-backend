@@ -1,39 +1,31 @@
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
-import { limitSchema, objectIdSchema, offsetSchema } from '../../graphql/validation.js';
+import { objectIdSchema } from '../../graphql/validation.js';
 
-export const statementListInputSchema = z
+const textSchema = z
+  .string()
+  .min(1)
+  .max(500_000)
+  .refine((value) => value.trim().length > 0, 'Text must not be blank');
+
+export const updateStatementTextInputSchema = z
   .object({
-    sourceId: objectIdSchema,
-    limit: limitSchema,
-    offset: offsetSchema,
+    id: objectIdSchema,
+    text: textSchema,
   })
   .strict();
 
-export type StatementListInput = z.infer<typeof statementListInputSchema>;
-
-export const sourceStatementListInputSchema = z
-  .object({
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .nullish()
-      .transform((value) => value ?? undefined),
-    offset: offsetSchema,
-  })
-  .strict();
-
-export type SourceStatementListInput = z.infer<typeof sourceStatementListInputSchema>;
+export type UpdateStatementTextInput = z.infer<typeof updateStatementTextInputSchema>;
 
 export const statementDocumentSchema = z
   .object({
     _id: z.instanceof(ObjectId),
     sourceId: z.instanceof(ObjectId),
+    authorId: z.instanceof(ObjectId).nullable(),
     text: z.string().min(1),
     subtext: z.string().min(1).nullable(),
     sourceSegments: z.array(z.string()),
+    order: z.number().int().nonnegative(),
     createdAt: z.date(),
     updatedAt: z.date(),
   })
@@ -45,23 +37,14 @@ export const statementSchema = z
   .object({
     id: z.string().min(1),
     sourceId: z.string().min(1),
+    authorId: z.string().min(1).nullable(),
     text: z.string().min(1),
     subtext: z.string().min(1).nullable(),
     sourceSegments: z.array(z.string()),
+    order: z.number().int().nonnegative(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
   .strict();
 
 export type Statement = z.infer<typeof statementSchema>;
-
-export const statementPageSchema = z
-  .object({
-    items: z.array(statementSchema),
-    total: z.number().int().nonnegative(),
-    limit: z.number().int().nonnegative(),
-    offset: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export type StatementPage = z.infer<typeof statementPageSchema>;

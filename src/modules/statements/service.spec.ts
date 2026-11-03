@@ -9,9 +9,11 @@ function createDocument(overrides: Partial<StatementDocument> = {}): StatementDo
   return {
     _id: new ObjectId(),
     sourceId: new ObjectId(),
+    authorId: null,
     text: 'Тезис',
     subtext: null,
     sourceSegments: ['Цитата'],
+    order: 1,
     createdAt,
     updatedAt: createdAt,
     ...overrides,
@@ -25,23 +27,30 @@ describe('toStatement', () => {
     expect(toStatement(document)).toEqual({
       id: document._id.toHexString(),
       sourceId: document.sourceId.toHexString(),
+      authorId: null,
       text: 'Тезис',
       subtext: null,
       sourceSegments: ['Цитата'],
+      order: 1,
       createdAt: createdAt.toISOString(),
       updatedAt: createdAt.toISOString(),
     });
   });
 
-  it('maps subtext and sourceSegments', () => {
+  it('maps authorId, subtext, sourceSegments and order', () => {
+    const authorId = new ObjectId();
     const document = createDocument({
+      authorId,
       subtext: 'Сарказм',
       sourceSegments: ['Первая цитата', 'Вторая цитата'],
+      order: 42,
     });
 
     expect(toStatement(document)).toMatchObject({
+      authorId: authorId.toHexString(),
       subtext: 'Сарказм',
       sourceSegments: ['Первая цитата', 'Вторая цитата'],
+      order: 42,
     });
   });
 });

@@ -3,39 +3,33 @@ import { requireSourceAccess } from '../../graphql/authorization.js';
 import type { GraphQLContext } from '../../graphql/context.js';
 import { toValidationGraphQLError } from '../../graphql/errors.js';
 import { objectIdSchema } from '../../graphql/validation.js';
-import { createAuthorsService } from '../authors/service.js';
-import type { Author } from '../authors/validation.js';
 import { createStubProcessingQueue } from './processing-queue.js';
 import { createSourcesService, type SourcesService } from './service.js';
 import {
   createSourceInputSchema,
-  sourceListInputSchema,
   updateSourceTextInputSchema,
   updateSourceTitleInputSchema,
   type Source,
-  type SourcePage,
 } from './validation.js';
 
 interface SourceByIdArgs {
   readonly id: string;
 }
 
-interface SourceListArgs {
-  readonly isArchived?: boolean;
-  readonly limit?: number;
-  readonly offset?: number;
-}
-
 interface CreateSourceArgs {
-  readonly input: unknown;
+  readonly title: string;
+  readonly type: string;
+  readonly text: string;
 }
 
 interface UpdateSourceTitleArgs {
-  readonly input: unknown;
+  readonly id: string;
+  readonly title: string;
 }
 
 interface UpdateSourceTextArgs {
-  readonly input: unknown;
+  readonly id: string;
+  readonly text: string;
 }
 
 async function withValidation<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
@@ -61,21 +55,19 @@ export const sourceResolvers = {
   Query: {
     sources: async (
       _parent: unknown,
-      args: SourceListArgs,
+      _args: unknown,
       context: GraphQLContext,
-    ): Promise<SourcePage> => {
+    ): Promise<Source[]> => {
       const scope = requireSourceAccess(context.user);
 
-      return withValidation(async () =>
-        createService(context).list(sourceListInputSchema.parse(args), scope),
-      );
+      return withValidation(async () => createService(context).list(scope));
     },
 
     source: async (
       _parent: unknown,
       args: SourceByIdArgs,
       context: GraphQLContext,
-    ): Promise<Source> => {
+    ): Promise<Source | null> => {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () => {
@@ -95,7 +87,14 @@ export const sourceResolvers = {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () =>
-        createService(context).create(createSourceInputSchema.parse(args.input), scope),
+        createService(context).create(
+          createSourceInputSchema.parse({
+            title: args.title,
+            type: args.type,
+            text: args.text,
+          }),
+          scope,
+        ),
       );
     },
 
@@ -107,7 +106,10 @@ export const sourceResolvers = {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () =>
-        createService(context).updateTitle(updateSourceTitleInputSchema.parse(args.input), scope),
+        createService(context).updateTitle(
+          updateSourceTitleInputSchema.parse({ id: args.id, title: args.title }),
+          scope,
+        ),
       );
     },
 
@@ -119,7 +121,10 @@ export const sourceResolvers = {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () =>
-        createService(context).updateText(updateSourceTextInputSchema.parse(args.input), scope),
+        createService(context).updateText(
+          updateSourceTextInputSchema.parse({ id: args.id, text: args.text }),
+          scope,
+        ),
       );
     },
 
@@ -141,42 +146,14 @@ export const sourceResolvers = {
       _parent: unknown,
       args: SourceByIdArgs,
       context: GraphQLContext,
-    ): Promise<Source> => {
+    ): Promise<boolean> => {
       const scope = requireSourceAccess(context.user);
 
       return withValidation(async () => {
         const id = objectIdSchema.parse(args.id);
 
-        return createService(context).setArchived(id, true, scope);
+        return createService(context).archive(id, scope);
       });
-    },
-
-    unarchiveSource: async (
-      _parent: unknown,
-      args: SourceByIdArgs,
-      context: GraphQLContext,
-    ): Promise<Source> => {
-      const scope = requireSourceAccess(context.user);
-
-      return withValidation(async () => {
-        const id = objectIdSchema.parse(args.id);
-
-        return createService(context).setArchived(id, false, scope);
-      });
-    },
-  },
-
-  Source: {
-    author: async (
-      parent: Source,
-      _args: unknown,
-      context: GraphQLContext,
-    ): Promise<Author | null> => {
-      if (parent.authorId === null) {
-        return null;
-      }
-
-      return createAuthorsService(context.app.mongo.db).findById(parent.authorId);
     },
   },
 };

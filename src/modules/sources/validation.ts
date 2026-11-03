@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
-import { limitSchema, objectIdSchema, offsetSchema } from '../../graphql/validation.js';
+import { objectIdSchema } from '../../graphql/validation.js';
 
 export const sourceTypeSchema = z.enum(['text']);
 
@@ -9,14 +9,6 @@ export type SourceType = z.infer<typeof sourceTypeSchema>;
 export const processingStatusSchema = z.enum(['new', 'processing', 'processed']);
 
 export type ProcessingStatus = z.infer<typeof processingStatusSchema>;
-
-export const sourceTypeGraphQLSchema = z.enum(['TEXT']);
-
-export type SourceTypeGraphQL = z.infer<typeof sourceTypeGraphQLSchema>;
-
-export const processingStatusGraphQLSchema = z.enum(['NEW', 'PROCESSING', 'PROCESSED']);
-
-export type ProcessingStatusGraphQL = z.infer<typeof processingStatusGraphQLSchema>;
 
 const titleSchema = z.string().trim().min(1).max(300);
 
@@ -29,7 +21,7 @@ const textSchema = z
 export const createSourceInputSchema = z
   .object({
     title: titleSchema,
-    type: sourceTypeGraphQLSchema,
+    type: sourceTypeSchema,
     text: textSchema,
   })
   .strict();
@@ -54,26 +46,12 @@ export const updateSourceTextInputSchema = z
 
 export type UpdateSourceTextInput = z.infer<typeof updateSourceTextInputSchema>;
 
-export const sourceListInputSchema = z
-  .object({
-    isArchived: z
-      .boolean()
-      .nullish()
-      .transform((value) => value ?? undefined),
-    limit: limitSchema,
-    offset: offsetSchema,
-  })
-  .strict();
-
-export type SourceListInput = z.infer<typeof sourceListInputSchema>;
-
 export const sourceDocumentSchema = z
   .object({
     _id: z.instanceof(ObjectId),
     title: z.string().min(1),
     userId: z.string().min(1),
     type: sourceTypeSchema,
-    authorId: z.instanceof(ObjectId).nullable(),
     text: z.string().min(1),
     processingStatus: processingStatusSchema,
     createdAt: z.date(),
@@ -90,10 +68,9 @@ export const sourceSchema = z
     id: z.string().min(1),
     title: z.string().min(1),
     userId: z.string().min(1),
-    type: sourceTypeGraphQLSchema,
-    authorId: z.string().min(1).nullable(),
+    type: sourceTypeSchema,
     text: z.string().min(1),
-    processingStatus: processingStatusGraphQLSchema,
+    processingStatus: processingStatusSchema,
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     processedAt: z.string().datetime().nullable(),
@@ -102,14 +79,3 @@ export const sourceSchema = z
   .strict();
 
 export type Source = z.infer<typeof sourceSchema>;
-
-export const sourcePageSchema = z
-  .object({
-    items: z.array(sourceSchema),
-    total: z.number().int().nonnegative(),
-    limit: z.number().int().positive(),
-    offset: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export type SourcePage = z.infer<typeof sourcePageSchema>;
