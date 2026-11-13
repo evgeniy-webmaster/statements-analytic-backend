@@ -52,7 +52,6 @@
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
-    "mongodb-memory-server": "^11.3.0",
     "prettier": "^3.9.10",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
@@ -60,7 +59,6 @@
     "vitest": "^5.0.5"
   },
   "allowScripts": {
-    "esbuild@0.28.2": true,
-    "mongodb-memory-server@11.3.0": true
+    "esbuild@0.28.2": true
   }
 }

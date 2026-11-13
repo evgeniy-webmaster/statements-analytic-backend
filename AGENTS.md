@@ -18,7 +18,7 @@
 - `npm run keys:generate` один раз перед dev/start: `keys/` в gitignore, но JWT-плагин читает `keys/jwt-*.pem` при старте.
 - Разделение unit/integration по имени файла: `*.spec.ts` — unit, `*.test.ts` — integration. `npm test` запускает оба с покрытием; `npm run test:integration` — только `*.test.ts`.
 - Один тест: `npx vitest run src/modules/sources/service.spec.ts`.
-- Интеграционные тесты сами поднимают `mongodb-memory-server` и временные RSA-ключи через `src/test-support/app.ts` (`createTestApp`); внешний Mongo и ключи не нужны.
+- Интеграционные тесты идут против реального dev-стека (`podman compose up -d`): MongoDB из `MONGO_TEST_URL` (база `*_test`), NATS/Qdrant — из `NATS_TEST_URL`/`QDRANT_TEST_URL`. Инфраструктура не поднимается тестами; недоступный сервис даёт явную ошибку. Временные RSA-ключи создаёт `src/test-support/app.ts` (`createTestApp`), база `*_test` очищается перед прогоном.
 - `npm run build` = `tsc -p tsconfig.build.json` + `scripts/copy-graphql.mjs`. Обычный `tsc` не копирует `.graphql` файлы.
 
 ## Соглашения GraphQL / модулей

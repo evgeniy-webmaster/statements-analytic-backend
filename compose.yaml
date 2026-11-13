@@ -27,6 +27,11 @@ services:
       - NATS_URL=nats://app:app@nats:4222
       - QDRANT_URL=http://qdrant:6333
       - QDRANT_COLLECTION=statements
+      # Тестовый неймспейс для интеграционных тестов (MONGO_TEST_URL и т.д.).
+      - MONGO_TEST_URL=mongodb://mongo:27017/statement_analytic_test
+      - NATS_TEST_URL=nats://test:test@nats:4222
+      - QDRANT_TEST_URL=http://qdrant:6333
+      - QDRANT_TEST_COLLECTION=statements_test
       - OPENCODE_WEB_PORT=31201
       - OPENCODE_PASSWORD=${OPENCODE_PASSWORD:-opencode}
       # opencode 1.19.x читает пароль веб-интерфейса из OPENCODE_SERVER_PASSWORD.

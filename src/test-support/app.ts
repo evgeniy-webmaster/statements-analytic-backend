@@ -3,9 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoClient } from 'mongodb';
 import { buildApp } from '../app.js';
 import { loadConfig, type AppConfig } from '../config/env.js';
+
+const DEFAULT_MONGO_TEST_URL = 'mongodb://mongo:27017/statement_analytic_test';
+const MONGO_CONNECT_TIMEOUT_MS = 5_000;
 
 export interface GraphQLResponse<TData> {
   readonly data?: TData | null;
@@ -17,7 +20,6 @@ export interface GraphQLResponse<TData> {
 
 export interface TestApp {
   readonly app: FastifyInstance;
-  readonly mongo: MongoMemoryServer;
   readonly token: (sub: string, roles: readonly string[]) => string;
   readonly graphql: <TData>(
     query: string,
@@ -27,8 +29,48 @@ export interface TestApp {
   readonly close: () => Promise<void>;
 }
 
+export function mongoTestUrl(): string {
+  return process.env.MONGO_TEST_URL ?? DEFAULT_MONGO_TEST_URL;
+}
+
+function assertTestDatabase(databaseName: string): void {
+  if (!databaseName.endsWith('_test')) {
+    throw new Error(
+      `Refusing to reset MongoDB database "${databaseName}": integration tests must use a *_test database`,
+    );
+  }
+}
+
+/**
+ * Удаляет тестовую базу перед прогоном. Если dev-стек не запущен, тест падает
+ * с явной ошибкой: пропуск тестов запрещён спецификацией среды.
+ */
+async function resetTestDatabase(url: string): Promise<void> {
+  const client = new MongoClient(url, { serverSelectionTimeoutMS: MONGO_CONNECT_TIMEOUT_MS });
+  let databaseName: string;
+
+  try {
+    await client.connect();
+    databaseName = client.db().databaseName;
+  } catch (error) {
+    throw new Error(
+      'Integration tests require the running dev stack: cannot connect to MongoDB (MONGO_TEST_URL)',
+      { cause: error },
+    );
+  }
+
+  try {
+    assertTestDatabase(databaseName);
+    await client.db().dropDatabase();
+  } finally {
+    await client.close();
+  }
+}
+
 export async function createTestApp(): Promise<TestApp> {
-  const mongo = await MongoMemoryServer.create();
+  const mongoUrl = mongoTestUrl();
+  await resetTestDatabase(mongoUrl);
+
   const keysDirectory = await mkdtemp(join(tmpdir(), 'statement-analytic-keys-'));
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -44,7 +86,7 @@ export async function createTestApp(): Promise<TestApp> {
 
   const config: AppConfig = loadConfig({
     NODE_ENV: 'test',
-    MONGO_URL: mongo.getUri(),
+    MONGO_URL: mongoUrl,
     JWT_PRIVATE_KEY_PATH: privateKeyPath,
     JWT_PUBLIC_KEY_PATH: publicKeyPath,
     LOG_LEVEL: 'silent',
@@ -55,7 +97,6 @@ export async function createTestApp(): Promise<TestApp> {
 
   return {
     app,
-    mongo,
     token(sub: string, roles: readonly string[]): string {
       return app.jwt.sign({ sub, roles: [...roles] });
     },
@@ -75,7 +116,6 @@ export async function createTestApp(): Promise<TestApp> {
     },
     async close(): Promise<void> {
       await app.close();
-      await mongo.stop();
       await rm(keysDirectory, { recursive: true, force: true });
     },
   };
