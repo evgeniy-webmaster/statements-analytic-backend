@@ -40,7 +40,7 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    files: ['scripts/**/*.mjs', 'eslint.config.mjs'],
+    files: ['scripts/**/*.mjs', 'services/**/*.mjs', 'eslint.config.mjs'],
     languageOptions: {
       globals: {
         console: 'readonly',

@@ -1,7 +1,0 @@
-FROM node:24-bookworm
-
-WORKDIR /app
-
-ENV NODE_ENV=development
-
-RUN git --version

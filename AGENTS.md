@@ -45,6 +45,7 @@
 ## Подводные камни
 
 - `.husky/pre-commit` запускает `podman compose exec -T dev npm run typecheck`, затем `npx lint-staged`; коммиты падают, если dev-контейнер не запущен (`podman compose up -d dev`).
-- Compose пробрасывает Mongo на хост-порт `27117`; внутри контейнеров используйте `mongo:27017` (значение `MONGO_URL` по умолчанию). Для запуска приложения вне compose нужен `MONGO_URL=mongodb://localhost:27117/statement_analytic`.
+- Compose поднимает dev-стек: MongoDB `127.0.0.1:27117`, NATS JetStream `127.0.0.1:27222`, Qdrant `127.0.0.1:27333`. Внутри dev-контейнера используются имена сервисов (`mongo:27017`, `nats:4222`, `qdrant:6333`); `host.containers.internal` — для других подпроектов. NATS-аккаунты: `app` (dev), `test` (тесты); конфиг — `services/nats/nats-server.conf`.
+- Контейнер `dev` запускается через `services/dev/start-dev.sh`: он генерирует настройки opencode, запускает `npm run dev` и opencode web на `http://localhost:31201` (логин `opencode`, пароль `OPENCODE_PASSWORD`). Образ описан в `services/dev/Dockerfile`.
 - ESLint строже дефолтов: запрещены `any`, требуется явный тип возврата функций, нельзя оставлять floating/misused promises, нужны strict boolean expressions, inline `import type`, запрещён `console`, включены `eqeqeq`, `curly`. Перед завершением используйте `npm run lint -- --fix` (или `npm run lint:fix`).
 - Порядок проверок: `npm run lint` → `npm run typecheck` → `npm test`.
