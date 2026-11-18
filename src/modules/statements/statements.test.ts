@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../../test-support/app.js';
@@ -38,6 +39,18 @@ interface SourceStatementsData {
 
 interface UpdateStatementData {
   readonly updateStatementText: StatementData;
+}
+
+interface StatementSeed {
+  readonly _id: string;
+  readonly sourceId: ObjectId;
+  readonly authorId: ObjectId | null;
+  readonly text: string;
+  readonly subtext: string | null;
+  readonly sourceSegments: ReadonlyArray<string>;
+  readonly order: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
 }
 
 const CREATE_SOURCE_MUTATION = `
@@ -134,7 +147,7 @@ describe('statements GraphQL module [integration]', () => {
     readonly second: StatementData;
     readonly third: StatementData;
   }> {
-    const collection = testApp.app.mongo.db.collection('statements');
+    const collection = testApp.app.mongo.db.collection<StatementSeed>('statements');
     const authors = testApp.app.mongo.db.collection('authors');
     const authorId = new ObjectId();
 
@@ -146,9 +159,9 @@ describe('statements GraphQL module [integration]', () => {
       description: 'Политик',
     });
 
-    const firstId = new ObjectId();
-    const secondId = new ObjectId();
-    const thirdId = new ObjectId();
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const thirdId = randomUUID();
 
     await collection.insertMany([
       {
@@ -188,7 +201,7 @@ describe('statements GraphQL module [integration]', () => {
 
     return {
       first: {
-        id: firstId.toHexString(),
+        id: firstId,
         sourceId,
         authorId: null,
         author: null,
@@ -200,7 +213,7 @@ describe('statements GraphQL module [integration]', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       },
       second: {
-        id: secondId.toHexString(),
+        id: secondId,
         sourceId,
         authorId: authorId.toHexString(),
         author: {
@@ -218,7 +231,7 @@ describe('statements GraphQL module [integration]', () => {
         updatedAt: '2026-01-02T00:00:00.000Z',
       },
       third: {
-        id: thirdId.toHexString(),
+        id: thirdId,
         sourceId,
         authorId: null,
         author: null,

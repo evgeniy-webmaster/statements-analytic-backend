@@ -1,10 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
-import { statementDocumentSchema, updateStatementTextInputSchema } from './validation.js';
+import {
+  searchStatementsInputSchema,
+  statementDocumentSchema,
+  updateStatementTextInputSchema,
+} from './validation.js';
 
 describe('updateStatementTextInputSchema', () => {
   it('accepts a valid id and text', () => {
-    const id = new ObjectId().toHexString();
+    const id = randomUUID();
 
     expect(updateStatementTextInputSchema.parse({ id, text: 'Новый текст' })).toEqual({
       id,
@@ -19,7 +24,7 @@ describe('updateStatementTextInputSchema', () => {
   it('rejects blank text', () => {
     expect(() =>
       updateStatementTextInputSchema.parse({
-        id: new ObjectId().toHexString(),
+        id: randomUUID(),
         text: '   ',
       }),
     ).toThrow();
@@ -28,7 +33,7 @@ describe('updateStatementTextInputSchema', () => {
   it('rejects unknown fields', () => {
     expect(() =>
       updateStatementTextInputSchema.parse({
-        id: new ObjectId().toHexString(),
+        id: randomUUID(),
         text: 'Текст',
         order: 1,
       }),
@@ -36,10 +41,28 @@ describe('updateStatementTextInputSchema', () => {
   });
 });
 
+describe('searchStatementsInputSchema', () => {
+  it('applies default limit and score', () => {
+    expect(searchStatementsInputSchema.parse({ query: '  запрос  ' })).toEqual({
+      query: 'запрос',
+      limit: 20,
+      score: 0.43,
+    });
+  });
+
+  it('rejects a limit above 100', () => {
+    expect(() => searchStatementsInputSchema.parse({ query: 'запрос', limit: 101 })).toThrow();
+  });
+
+  it('rejects a score outside the range', () => {
+    expect(() => searchStatementsInputSchema.parse({ query: 'запрос', score: 1.5 })).toThrow();
+  });
+});
+
 describe('statementDocumentSchema', () => {
   it('accepts a valid statement document', () => {
     const document = {
-      _id: new ObjectId(),
+      _id: randomUUID(),
       sourceId: new ObjectId(),
       authorId: null,
       text: 'Тезис',
@@ -56,7 +79,7 @@ describe('statementDocumentSchema', () => {
   it('rejects a missing authorId', () => {
     expect(() =>
       statementDocumentSchema.parse({
-        _id: new ObjectId(),
+        _id: randomUUID(),
         sourceId: new ObjectId(),
         text: 'Тезис',
         subtext: null,
@@ -71,7 +94,7 @@ describe('statementDocumentSchema', () => {
   it('rejects a negative order', () => {
     expect(() =>
       statementDocumentSchema.parse({
-        _id: new ObjectId(),
+        _id: randomUUID(),
         sourceId: new ObjectId(),
         authorId: null,
         text: 'Тезис',

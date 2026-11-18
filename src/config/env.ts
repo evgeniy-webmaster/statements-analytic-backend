@@ -2,11 +2,27 @@ import { z } from 'zod';
 
 const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 
+const optionalNonEmptyStringSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim() ?? '';
+
+    return trimmed.length === 0 ? undefined : trimmed;
+  });
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   MONGO_URL: z.string().min(1).default('mongodb://mongo:27017/statement_analytic'),
+  NATS_URL: z.string().min(1).default('nats://app:app@nats:4222'),
+  QDRANT_URL: z.string().min(1).default('http://qdrant:6333'),
+  QDRANT_COLLECTION: z.string().min(1).default('statements'),
+  LLM_GATEWAY_URL: optionalNonEmptyStringSchema,
+  LLM_GATEWAY_API_KEY: optionalNonEmptyStringSchema,
+  EMBEDDINGS_MODEL: z.string().min(1).default('text-embedding-3-small'),
+  EMBEDDINGS_DIMENSION: z.coerce.number().int().min(1).default(1_536),
   JWT_PRIVATE_KEY_PATH: z.string().min(1).default('./keys/jwt-private.pem'),
   JWT_PUBLIC_KEY_PATH: z.string().min(1).default('./keys/jwt-public.pem'),
   JWT_ISSUER: z.string().min(1).optional(),
@@ -27,6 +43,21 @@ export interface AppConfig {
   readonly port: number;
   readonly mongo: {
     readonly url: string;
+  };
+  readonly nats: {
+    readonly url: string;
+  };
+  readonly qdrant: {
+    readonly url: string;
+    readonly collection: string;
+  };
+  readonly llm: {
+    readonly gatewayUrl: string | undefined;
+    readonly apiKey: string | undefined;
+  };
+  readonly embeddings: {
+    readonly model: string;
+    readonly dimension: number;
   };
   readonly jwt: {
     readonly privateKeyPath: string;
@@ -73,6 +104,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     host: env.HOST,
     port: env.PORT,
     mongo: { url: env.MONGO_URL },
+    nats: { url: env.NATS_URL },
+    qdrant: { url: env.QDRANT_URL, collection: env.QDRANT_COLLECTION },
+    llm: { gatewayUrl: env.LLM_GATEWAY_URL, apiKey: env.LLM_GATEWAY_API_KEY },
+    embeddings: { model: env.EMBEDDINGS_MODEL, dimension: env.EMBEDDINGS_DIMENSION },
     jwt: {
       privateKeyPath: env.JWT_PRIVATE_KEY_PATH,
       publicKeyPath: env.JWT_PUBLIC_KEY_PATH,

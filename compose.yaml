@@ -3,7 +3,6 @@ services:
     build:
       context: .
       dockerfile: services/dev/Dockerfile
-    runtime: runsc
     working_dir: /workspaces/backend
     # Ключевая директива для rootless Podman (аналог --userns=keep-id).
     # Гарантирует, что файлы в смонтированном репозитории принадлежат пользователю хоста.
@@ -39,6 +38,8 @@ services:
       - LLM_GATEWAY_URL=${LLM_GATEWAY_URL:-}
       - LLM_NAMES=${LLM_NAMES:-}
       - LLM_GATEWAY_API_KEY=${LLM_GATEWAY_API_KEY:-}
+      - EMBEDDINGS_MODEL=${EMBEDDINGS_MODEL:-text-embedding-3-small}
+      - EMBEDDINGS_DIMENSION=${EMBEDDINGS_DIMENSION:-1536}
       # Иногда inotify события не пробрасываются из хоста в контейнер.
       # Раскомментируй, если tsx watch перестанет перезагружать приложение при сохранении файлов.
       # - CHOKIDAR_USEPOLLING=true

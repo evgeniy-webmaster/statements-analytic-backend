@@ -1,9 +1,11 @@
-import { ObjectId, type Db } from 'mongodb';
+import { MongoServerError, ObjectId, type Db } from 'mongodb';
 import {
   authorDocumentSchema,
+  authorInputSchema,
   authorSchema,
   type Author,
   type AuthorDocument,
+  type AuthorInput,
 } from './validation.js';
 
 const AUTHORS_COLLECTION = 'authors';
@@ -20,6 +22,7 @@ function toAuthor(document: AuthorDocument): Author {
 
 export interface AuthorsService {
   readonly findById: (id: string) => Promise<Author | null>;
+  readonly resolve: (input: AuthorInput) => Promise<ObjectId>;
 }
 
 export function createAuthorsService(db: Db): AuthorsService {
@@ -38,6 +41,41 @@ export function createAuthorsService(db: Db): AuthorsService {
       }
 
       return toAuthor(authorDocumentSchema.parse(document));
+    },
+
+    async resolve(input: AuthorInput): Promise<ObjectId> {
+      const author = authorInputSchema.parse(input);
+      const filter = {
+        firstname: author.firstname,
+        lastname: author.lastname,
+        middlename: author.middlename,
+      };
+      const existing = await collection.findOne(filter);
+
+      if (existing !== null) {
+        return existing._id;
+      }
+
+      const document = authorDocumentSchema.parse({
+        _id: new ObjectId(),
+        ...author,
+      });
+
+      try {
+        await collection.insertOne(document);
+
+        return document._id;
+      } catch (error) {
+        if (error instanceof MongoServerError && error.code === 11_000) {
+          const concurrent = await collection.findOne(filter);
+
+          if (concurrent !== null) {
+            return concurrent._id;
+          }
+        }
+
+        throw error;
+      }
     },
   };
 }

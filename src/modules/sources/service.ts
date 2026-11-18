@@ -121,6 +121,16 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
     },
 
     async updateText(input: UpdateSourceTextInput, scope: AccessScope): Promise<Source> {
+      const existing = await collection.findOne(sourceFilter(input.id, scope));
+
+      if (existing === null) {
+        throw notFoundError('Source');
+      }
+
+      if (existing.processingStatus === 'processing') {
+        throw conflictError('Cannot update text while source processing is running');
+      }
+
       const update: UpdateFilter<SourceDocument> = {
         $set: {
           text: input.text,
@@ -128,12 +138,14 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
           updatedAt: currentDate(),
         },
       };
-      const document = await collection.findOneAndUpdate(sourceFilter(input.id, scope), update, {
-        returnDocument: 'after',
-      });
+      const document = await collection.findOneAndUpdate(
+        { ...sourceFilter(input.id, scope), processingStatus: { $ne: 'processing' } },
+        update,
+        { returnDocument: 'after' },
+      );
 
       if (document === null) {
-        throw notFoundError('Source');
+        throw conflictError('Cannot update text while source processing is running');
       }
 
       return toSource(sourceDocumentSchema.parse(document));
@@ -153,7 +165,7 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
       const document = await collection.findOneAndUpdate(
         {
           ...sourceFilter(id, scope),
-          processingStatus: { $in: ['new', 'processed'] },
+          processingStatus: { $in: ['new', 'failed'] },
         },
         {
           $set: {
@@ -165,11 +177,15 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
       );
 
       if (document === null) {
-        throw conflictError('Source processing is already running');
+        throw conflictError('Source processing cannot be started from its current status');
       }
 
       try {
-        await dependencies.queue.enqueue({ sourceId: document._id.toHexString() });
+        await dependencies.queue.enqueue({
+          sourceId: document._id.toHexString(),
+          text: document.text,
+          updatedAt: document.updatedAt.toISOString(),
+        });
       } catch (error) {
         await collection.updateOne(
           { _id: document._id, processingStatus: 'processing' },
@@ -198,6 +214,57 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
       }
 
       return true;
+    },
+  };
+}
+
+export interface SourcesProcessingServiceDependencies {
+  readonly db: Db;
+}
+
+export interface SourcesProcessingService {
+  readonly findDocumentById: (id: string) => Promise<SourceDocument | null>;
+  readonly markProcessed: (sourceId: string, processedAt: Date) => Promise<void>;
+  readonly markFailed: (sourceId: string) => Promise<void>;
+}
+
+export function createSourcesProcessingService(
+  dependencies: SourcesProcessingServiceDependencies,
+): SourcesProcessingService {
+  const collection = dependencies.db.collection<SourceDocument>(SOURCES_COLLECTION);
+
+  return {
+    async findDocumentById(id: string): Promise<SourceDocument | null> {
+      if (!ObjectId.isValid(id)) {
+        return null;
+      }
+
+      const document = await collection.findOne({ _id: new ObjectId(id) });
+
+      if (document === null) {
+        return null;
+      }
+
+      return sourceDocumentSchema.parse(document);
+    },
+
+    async markProcessed(sourceId: string, processedAt: Date): Promise<void> {
+      await collection.updateOne(
+        { _id: new ObjectId(sourceId) },
+        {
+          $set: {
+            processingStatus: processingStatusSchema.parse('processed'),
+            processedAt,
+          },
+        },
+      );
+    },
+
+    async markFailed(sourceId: string): Promise<void> {
+      await collection.updateOne(
+        { _id: new ObjectId(sourceId) },
+        { $set: { processingStatus: processingStatusSchema.parse('failed') } },
+      );
     },
   };
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
 import { toStatement } from './service.js';
@@ -7,7 +8,7 @@ const createdAt = new Date('2026-01-01T00:00:00.000Z');
 
 function createDocument(overrides: Partial<StatementDocument> = {}): StatementDocument {
   return {
-    _id: new ObjectId(),
+    _id: randomUUID(),
     sourceId: new ObjectId(),
     authorId: null,
     text: 'Тезис',
@@ -25,7 +26,7 @@ describe('toStatement', () => {
     const document = createDocument();
 
     expect(toStatement(document)).toEqual({
-      id: document._id.toHexString(),
+      id: document._id,
       sourceId: document.sourceId.toHexString(),
       authorId: null,
       text: 'Тезис',

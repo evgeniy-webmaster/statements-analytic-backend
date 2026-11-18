@@ -2,12 +2,24 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { QdrantClient } from '@qdrant/js-client-rest';
 import type { FastifyInstance } from 'fastify';
 import { MongoClient } from 'mongodb';
+import { connect } from 'nats';
 import { buildApp } from '../app.js';
 import { loadConfig, type AppConfig } from '../config/env.js';
+import { parseNatsUrl } from '../integrations/nats-url.js';
+import {
+  extractMessageId,
+  STATEMENTS_EXTRACT_RESULTS_SUBJECT,
+  STATEMENTS_EXTRACT_STREAM,
+} from '../modules/processing/contract.js';
+import type { ExtractResult } from '../modules/processing/validation.js';
 
 const DEFAULT_MONGO_TEST_URL = 'mongodb://mongo:27017/statement_analytic_test';
+const DEFAULT_NATS_TEST_URL = 'nats://test:test@nats:4222';
+const DEFAULT_QDRANT_URL = 'http://qdrant:6333';
+const DEFAULT_QDRANT_TEST_COLLECTION = 'statements_test';
 const MONGO_CONNECT_TIMEOUT_MS = 5_000;
 
 export interface GraphQLResponse<TData> {
@@ -26,11 +38,24 @@ export interface TestApp {
     variables?: Record<string, unknown>,
     token?: string,
   ) => Promise<GraphQLResponse<TData>>;
+  readonly publishExtractResult: (result: ExtractResult) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
 export function mongoTestUrl(): string {
   return process.env.MONGO_TEST_URL ?? DEFAULT_MONGO_TEST_URL;
+}
+
+export function natsTestUrl(): string {
+  return process.env.NATS_TEST_URL ?? DEFAULT_NATS_TEST_URL;
+}
+
+export function qdrantTestUrl(): string {
+  return process.env.QDRANT_TEST_URL ?? process.env.QDRANT_URL ?? DEFAULT_QDRANT_URL;
+}
+
+export function qdrantTestCollection(): string {
+  return process.env.QDRANT_TEST_COLLECTION ?? DEFAULT_QDRANT_TEST_COLLECTION;
 }
 
 function assertTestDatabase(databaseName: string): void {
@@ -67,9 +92,60 @@ async function resetTestDatabase(url: string): Promise<void> {
   }
 }
 
+async function resetTestCollection(): Promise<void> {
+  const client = new QdrantClient({ url: qdrantTestUrl() });
+  let existence: Awaited<ReturnType<QdrantClient['collectionExists']>>;
+
+  try {
+    existence = await client.collectionExists(qdrantTestCollection());
+  } catch (error) {
+    throw new Error(
+      'Integration tests require the running dev stack: cannot connect to Qdrant (QDRANT_TEST_URL)',
+      { cause: error },
+    );
+  }
+
+  if (existence.exists) {
+    await client.deleteCollection(qdrantTestCollection());
+  }
+}
+
+async function resetTestStream(): Promise<void> {
+  let connection: Awaited<ReturnType<typeof connect>>;
+
+  const target = parseNatsUrl(natsTestUrl());
+
+  try {
+    connection = await connect({
+      servers: target.servers,
+      user: target.user,
+      pass: target.pass,
+      name: 'statement-analytic-tests',
+    });
+  } catch (error) {
+    throw new Error(
+      'Integration tests require the running dev stack: cannot connect to NATS (NATS_TEST_URL)',
+      { cause: error },
+    );
+  }
+
+  try {
+    const manager = await connection.jetstreamManager();
+
+    try {
+      await manager.streams.delete(STATEMENTS_EXTRACT_STREAM);
+    } catch {
+      // Потока ещё нет — это ожидаемое состояние перед прогоном.
+    }
+  } finally {
+    await connection.drain();
+  }
+}
+
 export async function createTestApp(): Promise<TestApp> {
   const mongoUrl = mongoTestUrl();
-  await resetTestDatabase(mongoUrl);
+
+  await Promise.all([resetTestDatabase(mongoUrl), resetTestCollection(), resetTestStream()]);
 
   const keysDirectory = await mkdtemp(join(tmpdir(), 'statement-analytic-keys-'));
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
@@ -87,6 +163,13 @@ export async function createTestApp(): Promise<TestApp> {
   const config: AppConfig = loadConfig({
     NODE_ENV: 'test',
     MONGO_URL: mongoUrl,
+    NATS_URL: natsTestUrl(),
+    QDRANT_URL: qdrantTestUrl(),
+    QDRANT_COLLECTION: qdrantTestCollection(),
+    LLM_GATEWAY_URL: process.env.LLM_GATEWAY_URL ?? '',
+    LLM_GATEWAY_API_KEY: process.env.LLM_GATEWAY_API_KEY ?? '',
+    EMBEDDINGS_MODEL: process.env.EMBEDDINGS_MODEL ?? 'text-embedding-3-small',
+    EMBEDDINGS_DIMENSION: process.env.EMBEDDINGS_DIMENSION ?? '1536',
     JWT_PRIVATE_KEY_PATH: privateKeyPath,
     JWT_PUBLIC_KEY_PATH: publicKeyPath,
     LOG_LEVEL: 'silent',
@@ -113,6 +196,11 @@ export async function createTestApp(): Promise<TestApp> {
       });
 
       return response.json<GraphQLResponse<TData>>();
+    },
+    async publishExtractResult(result: ExtractResult): Promise<void> {
+      await app.nats.jetstream.publish(STATEMENTS_EXTRACT_RESULTS_SUBJECT, JSON.stringify(result), {
+        msgID: extractMessageId(result.sourceId, result.updatedAt),
+      });
     },
     async close(): Promise<void> {
       await app.close();

@@ -1,18 +1,22 @@
-import type { FastifyBaseLogger } from 'fastify';
+import type { JetStreamClient } from 'nats';
+import { extractMessageId, STATEMENTS_EXTRACT_TASKS_SUBJECT } from '../processing/contract.js';
 
 export interface SourceProcessingJob {
   readonly sourceId: string;
+  readonly text: string;
+  readonly updatedAt: string;
 }
 
 export interface ProcessingQueue {
   readonly enqueue: (job: SourceProcessingJob) => Promise<void>;
 }
 
-export function createStubProcessingQueue(logger: FastifyBaseLogger): ProcessingQueue {
+export function createNatsProcessingQueue(jetstream: JetStreamClient): ProcessingQueue {
   return {
-    enqueue(job: SourceProcessingJob): Promise<void> {
-      logger.info({ sourceId: job.sourceId }, 'Source processing enqueued (stub)');
-      return Promise.resolve();
+    async enqueue(job: SourceProcessingJob): Promise<void> {
+      await jetstream.publish(STATEMENTS_EXTRACT_TASKS_SUBJECT, JSON.stringify(job), {
+        msgID: extractMessageId(job.sourceId, job.updatedAt),
+      });
     },
   };
 }

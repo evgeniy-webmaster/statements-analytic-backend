@@ -3,15 +3,27 @@ import { requireSourceAccess } from '../../graphql/authorization.js';
 import type { GraphQLContext } from '../../graphql/context.js';
 import { toValidationGraphQLError } from '../../graphql/errors.js';
 import { objectIdSchema } from '../../graphql/validation.js';
+import { createStatementsVectorStore } from '../../integrations/vector-store.js';
 import { createAuthorsService } from '../authors/service.js';
 import type { Author } from '../authors/validation.js';
 import type { Source } from '../sources/validation.js';
+import { createStatementSearchService } from './search.js';
 import { createStatementsService, type StatementsService } from './service.js';
-import { updateStatementTextInputSchema, type Statement } from './validation.js';
+import {
+  searchStatementsInputSchema,
+  updateStatementTextInputSchema,
+  type Statement,
+} from './validation.js';
 
 interface UpdateStatementTextArgs {
   readonly id: string;
   readonly text: string;
+}
+
+interface SearchStatementsArgs {
+  readonly query: string;
+  readonly limit?: number | null;
+  readonly score?: number | null;
 }
 
 async function withValidation<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
@@ -31,6 +43,33 @@ function createService(context: GraphQLContext): StatementsService {
 }
 
 export const statementResolvers = {
+  Query: {
+    searchStatements: async (
+      _parent: unknown,
+      args: SearchStatementsArgs,
+      context: GraphQLContext,
+    ): Promise<Statement[]> => {
+      const scope = requireSourceAccess(context.user);
+
+      return withValidation(async () => {
+        const input = searchStatementsInputSchema.parse({
+          query: args.query,
+          limit: args.limit ?? undefined,
+          score: args.score ?? undefined,
+        });
+
+        return createStatementSearchService({
+          db: context.app.mongo.db,
+          embeddings: context.app.embeddings,
+          vectorStore: createStatementsVectorStore(
+            context.app.qdrant.client,
+            context.app.qdrant.collection,
+          ),
+        }).search(input, scope);
+      });
+    },
+  },
+
   Source: {
     statements: async (
       parent: Source,

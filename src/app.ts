@@ -8,9 +8,13 @@ import type { GraphQLContext } from './graphql/context.js';
 import { resolvers, schema } from './graphql/index.js';
 import { createDepthLimitRule, skipIntrospection } from './graphql/limits.js';
 import configPlugin from './plugins/config.js';
+import embeddingsPlugin from './plugins/embeddings.js';
 import indexesPlugin from './plugins/indexes.js';
 import jwtPlugin from './plugins/jwt.js';
 import mongodbPlugin from './plugins/mongodb.js';
+import natsPlugin from './plugins/nats.js';
+import processingPlugin from './plugins/processing.js';
+import qdrantPlugin from './plugins/qdrant.js';
 import securityPlugin from './plugins/security.js';
 
 const BODY_LIMIT_BYTES = 1_048_576;
@@ -54,6 +58,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(mongodbPlugin);
   await app.register(indexesPlugin);
   await app.register(jwtPlugin);
+  await app.register(embeddingsPlugin);
+  await app.register(qdrantPlugin);
+  await app.register(natsPlugin);
+  await app.register(processingPlugin);
 
   await app.register(mercurius, {
     schema,

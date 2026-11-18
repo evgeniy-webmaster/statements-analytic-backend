@@ -14,4 +14,12 @@ export async function ensureIndexes(db: Db): Promise<void> {
       name: 'statements_source_order',
     },
   ]);
+
+  await db.collection('authors').createIndexes([
+    {
+      key: { firstname: 1, lastname: 1, middlename: 1 },
+      name: 'authors_full_name_unique',
+      unique: true,
+    },
+  ]);
 }

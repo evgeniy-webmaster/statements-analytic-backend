@@ -9,6 +9,15 @@ import {
   type UpdateStatementTextInput,
 } from './validation.js';
 
+export interface StatementInput {
+  readonly id: string;
+  readonly authorId: ObjectId | null;
+  readonly text: string;
+  readonly subtext: string | null;
+  readonly sourceSegments: readonly string[];
+  readonly order: number;
+}
+
 const STATEMENTS_COLLECTION = 'statements';
 const SOURCES_COLLECTION = 'sources';
 
@@ -20,11 +29,16 @@ export interface StatementsServiceDependencies {
 export interface StatementsService {
   readonly listBySource: (sourceId: string, scope: AccessScope) => Promise<Statement[]>;
   readonly updateText: (input: UpdateStatementTextInput, scope: AccessScope) => Promise<Statement>;
+  readonly replaceForSource: (
+    sourceId: string,
+    statements: readonly StatementInput[],
+  ) => Promise<void>;
+  readonly findByIds: (ids: readonly string[]) => Promise<Statement[]>;
 }
 
 export function toStatement(document: StatementDocument): Statement {
   return statementSchema.parse({
-    id: document._id.toHexString(),
+    id: document._id,
     sourceId: document.sourceId.toHexString(),
     authorId: document.authorId?.toHexString() ?? null,
     text: document.text,
@@ -72,7 +86,7 @@ export function createStatementsService(
     },
 
     async updateText(input: UpdateStatementTextInput, scope: AccessScope): Promise<Statement> {
-      const existing = await statements.findOne({ _id: new ObjectId(input.id) });
+      const existing = await statements.findOne({ _id: input.id });
 
       if (existing === null) {
         throw notFoundError('Statement');
@@ -91,6 +105,43 @@ export function createStatementsService(
       }
 
       return toStatement(statementDocumentSchema.parse(document));
+    },
+
+    async replaceForSource(sourceId: string, inputs: readonly StatementInput[]): Promise<void> {
+      const now = currentDate();
+      const documents = inputs.map((input) =>
+        statementDocumentSchema.parse({
+          _id: input.id,
+          sourceId: new ObjectId(sourceId),
+          authorId: input.authorId,
+          text: input.text,
+          subtext: input.subtext,
+          sourceSegments: [...input.sourceSegments],
+          order: input.order,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      );
+
+      await statements.deleteMany({ sourceId: new ObjectId(sourceId) });
+
+      if (documents.length > 0) {
+        await statements.insertMany(documents);
+      }
+    },
+
+    async findByIds(ids: readonly string[]): Promise<Statement[]> {
+      if (ids.length === 0) {
+        return [];
+      }
+
+      const documents = await statements.find({ _id: { $in: [...ids] } }).toArray();
+      const byId = new Map(documents.map((document) => [document._id, document]));
+
+      return ids
+        .map((id) => byId.get(id))
+        .filter((document): document is StatementDocument => document !== undefined)
+        .map(toStatement);
     },
   };
 }

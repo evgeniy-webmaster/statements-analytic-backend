@@ -317,7 +317,7 @@ describe('sources GraphQL module [integration]', () => {
       .collection('sources')
       .updateOne(
         { _id: new ObjectId(source.id) },
-        { $set: { processingStatus: 'processed', processedAt } },
+        { $set: { processingStatus: 'failed', processedAt } },
       );
 
     const restarted = await testApp.graphql<StartProcessingData>(
@@ -332,6 +332,40 @@ describe('sources GraphQL module [integration]', () => {
       processedAt: null,
       updatedAt: source.updatedAt,
     });
+  });
+
+  it('does not start processing from the processed status', async () => {
+    const source = await createSource();
+
+    await testApp.app.mongo.db
+      .collection('sources')
+      .updateOne({ _id: new ObjectId(source.id) }, { $set: { processingStatus: 'processed' } });
+
+    const response = await testApp.graphql<StartProcessingData>(
+      START_PROCESSING_MUTATION,
+      { id: source.id },
+      userToken,
+    );
+
+    expect(response.data?.startSourceProcessing).toBeNull();
+    expect(response.errors?.[0]?.extensions?.code).toBe('CONFLICT');
+  });
+
+  it('rejects text updates while processing is running', async () => {
+    const source = await createSource();
+
+    await testApp.app.mongo.db
+      .collection('sources')
+      .updateOne({ _id: new ObjectId(source.id) }, { $set: { processingStatus: 'processing' } });
+
+    const response = await testApp.graphql<UpdateSourceTextData>(
+      UPDATE_SOURCE_TEXT_MUTATION,
+      { id: source.id, text: 'Новый текст' },
+      userToken,
+    );
+
+    expect(response.data?.updateSourceText).toBeNull();
+    expect(response.errors?.[0]?.extensions?.code).toBe('CONFLICT');
   });
 
   it('lists only accessible non-archived sources sorted by updatedAt then createdAt', async () => {
