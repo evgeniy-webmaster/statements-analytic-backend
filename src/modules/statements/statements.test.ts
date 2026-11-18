@@ -41,6 +41,10 @@ interface UpdateStatementData {
   readonly updateStatementText: StatementData;
 }
 
+interface SearchStatementsData {
+  readonly searchStatements: ReadonlyArray<StatementData>;
+}
+
 interface StatementSeed {
   readonly _id: string;
   readonly sourceId: ObjectId;
@@ -94,6 +98,14 @@ const SOURCE_STATEMENTS_QUERY = `
 const UPDATE_STATEMENT_TEXT_MUTATION = `
   mutation UpdateStatementText($id: ID!, $text: String!) {
     updateStatementText(id: $id, text: $text) {
+      ${STATEMENT_FIELDS}
+    }
+  }
+`;
+
+const SEARCH_STATEMENTS_QUERY = `
+  query SearchStatements($query: String!, $limit: Int, $score: Float) {
+    searchStatements(query: $query, limit: $limit, score: $score) {
       ${STATEMENT_FIELDS}
     }
   }
@@ -357,6 +369,43 @@ describe('statements GraphQL module [integration]', () => {
 
     expect(response.errors).toBeUndefined();
     expect(response.data?.updateStatementText.text).toBe('Правка администратора');
+  });
+
+  it('finds indexed statements by a semantic query through real embeddings and Qdrant', async () => {
+    const sourceId = await createSource();
+    const seeded = await seedStatements(sourceId);
+    const vectors = await testApp.app.embeddings.embedMany([seeded.first.text, seeded.third.text]);
+    const firstVector = vectors[0];
+    const thirdVector = vectors[1];
+
+    if (firstVector === undefined || thirdVector === undefined) {
+      throw new Error('Embeddings gateway did not return vectors for seeded statements');
+    }
+
+    await testApp.app.qdrant.client.upsert(testApp.app.qdrant.collection, {
+      wait: true,
+      points: [
+        {
+          id: seeded.first.id,
+          vector: firstVector,
+          payload: { sourceId, authorId: null },
+        },
+        {
+          id: seeded.third.id,
+          vector: thirdVector,
+          payload: { sourceId, authorId: null },
+        },
+      ],
+    });
+
+    const response = await testApp.graphql<SearchStatementsData>(
+      SEARCH_STATEMENTS_QUERY,
+      { query: seeded.first.text, limit: 10, score: 0.1 },
+      userToken,
+    );
+
+    expect(response.errors).toBeUndefined();
+    expect(response.data?.searchStatements[0]?.id).toBe(seeded.first.id);
   });
 
   it('returns VALIDATION_ERROR for invalid identifiers', async () => {

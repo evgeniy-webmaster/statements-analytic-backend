@@ -24,6 +24,12 @@ interface SourceStatementsData {
   } | null;
 }
 
+interface StoredPoint {
+  readonly id: string | number;
+  readonly payload?: unknown;
+  readonly vector?: unknown;
+}
+
 const CREATE_SOURCE_MUTATION = `
   mutation CreateSource($title: String!, $type: SourceType!, $text: String!) {
     createSource(title: $title, type: $type, text: $text) {
@@ -116,6 +122,62 @@ describe('statements extraction results [integration]', () => {
     throw new Error(`Source ${id} did not reach the expected state in time`);
   }
 
+  async function retrievePoints(ids: readonly string[]): Promise<ReadonlyArray<StoredPoint>> {
+    return testApp.app.qdrant.client.retrieve(testApp.app.qdrant.collection, {
+      ids: [...ids],
+      with_payload: true,
+      with_vector: true,
+    });
+  }
+
+  async function waitForPoints(ids: readonly string[]): Promise<ReadonlyArray<StoredPoint>> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+
+    while (Date.now() < deadline) {
+      const points = await retrievePoints(ids);
+
+      if (points.length === ids.length) {
+        return points;
+      }
+
+      await delay(WAIT_STEP_MS);
+    }
+
+    throw new Error(`Qdrant did not receive points for statements ${ids.join(', ')} in time`);
+  }
+
+  function storedVector(point: StoredPoint): readonly number[] {
+    if (!Array.isArray(point.vector)) {
+      throw new Error(`Point ${String(point.id)} does not contain a dense vector`);
+    }
+
+    const vector: readonly unknown[] = point.vector;
+
+    if (!vector.every((value) => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error(`Point ${String(point.id)} contains an invalid vector`);
+    }
+
+    return vector as readonly number[];
+  }
+
+  it('receives embeddings from the configured gateway', async () => {
+    const vectors = await testApp.app.embeddings.embedMany([
+      'Бюджет города вырос на десять процентов',
+      'Космический корабль вышел на орбиту',
+    ]);
+    const dimension = testApp.app.qdrant.dimension;
+
+    expect(vectors).toHaveLength(2);
+
+    for (const vector of vectors) {
+      expect(vector).toHaveLength(dimension);
+      expect(vector.every((value) => Number.isFinite(value))).toBe(true);
+      expect(vector.some((value) => value !== 0)).toBe(true);
+    }
+
+    expect(vectors[0]).not.toEqual(vectors[1]);
+  });
+
   it('marks the source as failed for a terminal pipeline error', async () => {
     const source = await createSource();
     const result: ExtractResult = {
@@ -176,7 +238,8 @@ describe('statements extraction results [integration]', () => {
       source.id,
       (current) => current.processingStatus === 'processed',
     );
-    const authors = await testApp.app.mongo.db.collection('authors').countDocuments();
+    const points = await waitForPoints([firstId, secondId]);
+    const authors = await testApp.app.mongo.db.collection('authors').find().toArray();
 
     expect(processed.processedAt).not.toBeNull();
     expect(processed.statements.map((statement) => statement.id).sort()).toEqual(
@@ -186,6 +249,25 @@ describe('statements extraction results [integration]', () => {
       firstname: 'Иван',
       lastname: 'Иванов',
     });
-    expect(authors).toBe(1);
+    expect(authors).toHaveLength(1);
+
+    const authorId = authors[0]?._id.toHexString();
+    const pointsById = new Map(points.map((point) => [String(point.id), point]));
+
+    expect([...pointsById.keys()].sort()).toEqual([firstId, secondId].sort());
+
+    const firstPoint = pointsById.get(firstId);
+    const secondPoint = pointsById.get(secondId);
+
+    if (firstPoint === undefined || secondPoint === undefined) {
+      throw new Error('Qdrant did not return all indexed statements');
+    }
+
+    for (const point of [firstPoint, secondPoint]) {
+      expect(point.payload).toEqual({ sourceId: source.id, authorId });
+      expect(storedVector(point)).toHaveLength(testApp.app.qdrant.dimension);
+    }
+
+    expect(storedVector(firstPoint)).not.toEqual(storedVector(secondPoint));
   });
 });
