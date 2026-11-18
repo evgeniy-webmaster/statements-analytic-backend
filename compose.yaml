@@ -70,7 +70,7 @@ services:
     restart: unless-stopped
     command: ['-c', '/etc/nats/nats-server.conf']
     ports:
-      - '127.0.0.1:27222:4222'
+      - '27222:4222'
     volumes:
       - ./services/nats/nats-server.conf:/etc/nats/nats-server.conf:ro
       - nats-data:/data
