@@ -10,7 +10,7 @@ import { buildApp } from '../app.js';
 import { loadConfig, type AppConfig } from '../config/env.js';
 import { parseNatsUrl } from '../integrations/nats-url.js';
 import {
-  extractMessageId,
+  extractResultMessageId,
   STATEMENTS_EXTRACT_RESULTS_SUBJECT,
   STATEMENTS_EXTRACT_STREAM,
 } from '../modules/processing/contract.js';
@@ -199,7 +199,7 @@ export async function createTestApp(): Promise<TestApp> {
     },
     async publishExtractResult(result: ExtractResult): Promise<void> {
       await app.nats.jetstream.publish(STATEMENTS_EXTRACT_RESULTS_SUBJECT, JSON.stringify(result), {
-        msgID: extractMessageId(result.sourceId, result.updatedAt),
+        msgID: extractResultMessageId(result.sourceId, result.updatedAt),
       });
     },
     async close(): Promise<void> {

@@ -1,5 +1,5 @@
 import type { JetStreamClient } from 'nats';
-import { extractMessageId, STATEMENTS_EXTRACT_TASKS_SUBJECT } from '../processing/contract.js';
+import { extractTaskMessageId, STATEMENTS_EXTRACT_TASKS_SUBJECT } from '../processing/contract.js';
 
 export interface SourceProcessingJob {
   readonly sourceId: string;
@@ -15,7 +15,7 @@ export function createNatsProcessingQueue(jetstream: JetStreamClient): Processin
   return {
     async enqueue(job: SourceProcessingJob): Promise<void> {
       await jetstream.publish(STATEMENTS_EXTRACT_TASKS_SUBJECT, JSON.stringify(job), {
-        msgID: extractMessageId(job.sourceId, job.updatedAt),
+        msgID: extractTaskMessageId(job.sourceId, job.updatedAt),
       });
     },
   };
