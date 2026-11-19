@@ -16,7 +16,7 @@ services:
       - npm-cache:/home/node/.npm
       - opencode-data:/home/node/.local/share/opencode
     ports:
-      - '127.0.0.1:${PORT:-3000}:3000'
+      - '${PORT:-3000}:3000'
       - '127.0.0.1:${OPENCODE_WEB_PORT:-31201}:31201'
     environment:
       - NODE_ENV=development

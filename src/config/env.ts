@@ -32,6 +32,7 @@ const envSchema = z.object({
   GRAPHQL_QUERY_COMPLEXITY_LIMIT: z.coerce.number().int().min(1).default(1_000),
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(100),
   RATE_LIMIT_WINDOW: z.string().min(1).default('1 minute'),
+  CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
 });
 
 export type LogLevel = z.infer<typeof logLevelSchema>;
@@ -77,6 +78,9 @@ export interface AppConfig {
     readonly max: number;
     readonly timeWindow: string;
   };
+  readonly cors: {
+    readonly origins: readonly string[];
+  };
 }
 
 /**
@@ -121,5 +125,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
       queryComplexityLimit: env.GRAPHQL_QUERY_COMPLEXITY_LIMIT,
     },
     rateLimit: { max: env.RATE_LIMIT_MAX, timeWindow: env.RATE_LIMIT_WINDOW },
+    cors: {
+      origins: env.CORS_ORIGIN.split(',')
+        .map((origin) => origin.trim())
+        .filter((origin) => origin.length > 0),
+    },
   };
 }
