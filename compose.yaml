@@ -17,7 +17,7 @@ services:
       - opencode-data:/home/node/.local/share/opencode
     ports:
       - '${PORT:-3000}:3000'
-      - '127.0.0.1:${OPENCODE_WEB_PORT:-31201}:31201'
+      - '127.0.0.1:${AI_DEV_WEB_PORT:-31201}:${AI_DEV_WEB_PORT:-31201}'
     environment:
       - NODE_ENV=development
       - HOST=0.0.0.0
@@ -31,15 +31,17 @@ services:
       - NATS_TEST_URL=nats://test:test@nats:4222
       - QDRANT_TEST_URL=http://qdrant:6333
       - QDRANT_TEST_COLLECTION=statements_test
-      - OPENCODE_WEB_PORT=31201
-      - OPENCODE_PASSWORD=${OPENCODE_PASSWORD:-opencode}
+      - AI_DEV_WEB_PORT=${AI_DEV_WEB_PORT:-31201}
+      - AI_DEV_PASSWORD=${OPENCODE_PASSWORD:-opencode}
       # opencode 1.19.x читает пароль веб-интерфейса из OPENCODE_SERVER_PASSWORD.
       - OPENCODE_SERVER_PASSWORD=${OPENCODE_PASSWORD:-opencode}
-      - LLM_GATEWAY_URL=${LLM_GATEWAY_URL:-}
-      - LLM_NAMES=${LLM_NAMES:-}
-      - LLM_GATEWAY_API_KEY=${LLM_GATEWAY_API_KEY:-}
-      - EMBEDDINGS_MODEL=${EMBEDDINGS_MODEL:-text-embedding-3-small}
-      - EMBEDDINGS_DIMENSION=${EMBEDDINGS_DIMENSION:-1536}
+      - AI_DEV_LLM_GATEWAY_URL=${LLM_GATEWAY_URL:-}
+      - AI_DEV_LLM_NAMES=${LLM_NAMES:-}
+      - AI_DEV_LLM_GATEWAY_API_KEY=${LLM_GATEWAY_API_KEY:-}
+      - OPENAI_API_URL=${OPENAI_API_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_API_EMBEDDINGS_MODEL=${OPENAI_API_EMBEDDINGS_MODEL:-text-embedding-3-small}
+      - OPENAI_API_EMBEDDINGS_DIMENSION=${OPENAI_API_EMBEDDINGS_DIMENSION:-1536}
       # Иногда inotify события не пробрасываются из хоста в контейнер.
       # Раскомментируй, если tsx watch перестанет перезагружать приложение при сохранении файлов.
       # - CHOKIDAR_USEPOLLING=true

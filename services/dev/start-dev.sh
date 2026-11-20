@@ -29,7 +29,7 @@ npm run dev &
 pids+=($!)
 
 # 3. opencode web.
-opencode serve --hostname 0.0.0.0 --port "${OPENCODE_WEB_PORT:-31201}" &
+opencode serve --hostname 0.0.0.0 --port "${AI_DEV_WEB_PORT:-31201}" &
 pids+=($!)
 
 # Контейнер работает, пока работают процессы.

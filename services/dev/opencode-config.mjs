@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const PROVIDER_ID = 'default';
 const PROVIDER_NAME = 'LLM Gateway';
 const PROVIDER_PACKAGE = '@ai-sdk/openai-compatible';
-const API_KEY_ENV = 'LLM_GATEWAY_API_KEY';
+const API_KEY_ENV = 'AI_DEV_LLM_GATEWAY_API_KEY';
 const CONFIG_DIR = join(homedir(), '.config', 'opencode');
 const CONFIG_PATH = join(CONFIG_DIR, 'opencode.jsonc');
 
@@ -24,12 +24,14 @@ function parseModelNames(raw) {
 }
 
 async function main() {
-  const gatewayUrl = (process.env.LLM_GATEWAY_URL ?? '').trim();
-  const modelNames = parseModelNames(process.env.LLM_NAMES ?? '');
-  const apiKey = (process.env.LLM_GATEWAY_API_KEY ?? '').trim();
+  const gatewayUrl = (process.env.AI_DEV_LLM_GATEWAY_URL ?? '').trim();
+  const modelNames = parseModelNames(process.env.AI_DEV_LLM_NAMES ?? '');
+  const apiKey = (process.env.AI_DEV_LLM_GATEWAY_API_KEY ?? '').trim();
 
   if (gatewayUrl.length === 0 || modelNames.length === 0) {
-    log('LLM_GATEWAY_URL and LLM_NAMES are required; provider config was not generated');
+    log(
+      'AI_DEV_LLM_GATEWAY_URL and AI_DEV_LLM_NAMES are required; provider config was not generated',
+    );
     return;
   }
 

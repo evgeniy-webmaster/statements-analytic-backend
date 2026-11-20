@@ -29,7 +29,7 @@ function embeddingsEndpoint(gatewayUrl: string): string {
 export function createEmbeddingsClient(config: EmbeddingsClientConfig): EmbeddingsClient {
   async function embedMany(texts: readonly string[]): Promise<number[][]> {
     if (config.gatewayUrl === undefined) {
-      throw new Error('LLM_GATEWAY_URL is not configured: embeddings are unavailable');
+      throw new Error('OPENAI_API_URL is not configured: embeddings are unavailable');
     }
 
     const response = await fetch(embeddingsEndpoint(config.gatewayUrl), {
