@@ -1,0 +1,14 @@
+{
+  "level": 50,
+  "time": 1795149333026,
+  "pid": 45,
+  "hostname": "ec8dfda0c777",
+  "err": {
+    "type": "ZodError",
+    "message": "[\n  {\n    \"origin\": \"array\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"data\"\n    ],\n    \"message\": \"Too small: expected array to have >=1 items\"\n  }\n]",
+    "stack": "ZodError: [\n  {\n    \"origin\": \"array\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"data\"\n    ],\n    \"message\": \"Too small: expected array to have >=1 items\"\n  }\n]\n    at Object.embedMany (/workspaces/backend/src/integrations/embeddings.ts:50:44)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Object.handle (/workspaces/backend/src/modules/processing/result-handler.ts:67:23)\n    at async <anonymous> (/workspaces/backend/src/modules/processing/consumer.ts:68:11)",
+    "name": "ZodError"
+  },
+  "sourceId": "6afeb9dc0085171a8c59b055",
+  "msg": "Failed to process statements extraction result"
+}

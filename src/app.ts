@@ -7,6 +7,7 @@ import { loadConfig, type AppConfig } from './config/env.js';
 import type { GraphQLContext } from './graphql/context.js';
 import { resolvers, schema } from './graphql/index.js';
 import { createDepthLimitRule, skipIntrospection } from './graphql/limits.js';
+import { serializeError } from './logging/serialize-error.js';
 import configPlugin from './plugins/config.js';
 import embeddingsPlugin from './plugins/embeddings.js';
 import indexesPlugin from './plugins/indexes.js';
@@ -36,6 +37,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     bodyLimit: BODY_LIMIT_BYTES,
     logger: {
       level: config.log.level,
+      serializers: {
+        err: serializeError,
+      },
       redact: {
         paths: [
           'req.headers.authorization',
@@ -50,6 +54,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         ],
         censor: '[REDACTED]',
       },
+      ...(config.nodeEnv === 'development'
+        ? {
+            transport: {
+              target: 'pino-pretty',
+              options: {
+                colorize: true,
+                translateTime: 'SYS:standard',
+                ignore: 'pid,hostname',
+              },
+            },
+          }
+        : {}),
     },
   });
 
