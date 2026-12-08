@@ -1,10 +1,11 @@
-import type { Db } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 import type { EmbeddingsClient } from '../../integrations/embeddings.js';
 import type {
   StatementVectorPoint,
   StatementsVectorStore,
 } from '../../integrations/vector-store.js';
 import { createAuthorsService } from '../authors/service.js';
+import { purgeStatementPairs } from '../pairs/cleanup.js';
 import { createSourcesProcessingService } from '../sources/service.js';
 import { createStatementsService, type StatementInput } from '../statements/service.js';
 import type { ExtractResult } from './validation.js';
@@ -59,6 +60,15 @@ export function createProcessingResultHandler(
         });
       }
 
+      const previousStatements = await dependencies.db
+        .collection<{ readonly _id: string }>('statements')
+        .find({ sourceId: new ObjectId(result.sourceId) }, { projection: { _id: 1 } })
+        .toArray();
+
+      await purgeStatementPairs(
+        dependencies.db,
+        previousStatements.map((statement) => statement._id),
+      );
       await statements.replaceForSource(result.sourceId, statementInputs);
 
       const processedAt = dependencies.now?.() ?? new Date();
@@ -70,6 +80,7 @@ export function createProcessingResultHandler(
       const points: StatementVectorPoint[] = statementInputs.map((statement) => ({
         id: statement.id,
         sourceId: result.sourceId,
+        researchId: null,
         authorId: statement.authorId?.toHexString() ?? null,
         text: statement.text,
       }));

@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
+import { objectIdSchema } from '../../graphql/validation.js';
 
 const textSchema = z
   .string()
@@ -26,6 +27,7 @@ export const searchStatementsInputSchema = z
       .min(1)
       .max(10_000)
       .refine((value) => value.trim().length > 0, 'Query must not be blank'),
+    sourceId: objectIdSchema,
     limit: z.number().int().min(1).max(100).default(20),
     score: z.number().min(0).max(1).default(0.43),
   })
@@ -36,7 +38,8 @@ export type SearchStatementsInput = z.infer<typeof searchStatementsInputSchema>;
 export const statementDocumentSchema = z
   .object({
     _id: z.string().uuid(),
-    sourceId: z.instanceof(ObjectId),
+    sourceId: z.instanceof(ObjectId).nullable(),
+    researchId: z.instanceof(ObjectId).nullable(),
     authorId: z.instanceof(ObjectId).nullable(),
     text: z.string().min(1),
     subtext: z.string().min(1).nullable(),
@@ -52,7 +55,8 @@ export type StatementDocument = z.infer<typeof statementDocumentSchema>;
 export const statementSchema = z
   .object({
     id: z.string().uuid(),
-    sourceId: z.string().min(1),
+    sourceId: z.string().min(1).nullable(),
+    researchId: z.string().min(1).nullable(),
     authorId: z.string().min(1).nullable(),
     text: z.string().min(1),
     subtext: z.string().min(1).nullable(),

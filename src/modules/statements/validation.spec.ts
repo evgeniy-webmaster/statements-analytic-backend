@@ -43,19 +43,40 @@ describe('updateStatementTextInputSchema', () => {
 
 describe('searchStatementsInputSchema', () => {
   it('applies default limit and score', () => {
-    expect(searchStatementsInputSchema.parse({ query: '  запрос  ' })).toEqual({
+    const sourceId = new ObjectId().toHexString();
+
+    expect(searchStatementsInputSchema.parse({ query: '  запрос  ', sourceId })).toEqual({
       query: 'запрос',
+      sourceId,
       limit: 20,
       score: 0.43,
     });
   });
 
   it('rejects a limit above 100', () => {
-    expect(() => searchStatementsInputSchema.parse({ query: 'запрос', limit: 101 })).toThrow();
+    expect(() =>
+      searchStatementsInputSchema.parse({
+        query: 'запрос',
+        sourceId: new ObjectId().toHexString(),
+        limit: 101,
+      }),
+    ).toThrow();
   });
 
   it('rejects a score outside the range', () => {
-    expect(() => searchStatementsInputSchema.parse({ query: 'запрос', score: 1.5 })).toThrow();
+    expect(() =>
+      searchStatementsInputSchema.parse({
+        query: 'запрос',
+        sourceId: new ObjectId().toHexString(),
+        score: 1.5,
+      }),
+    ).toThrow();
+  });
+
+  it('rejects an invalid sourceId', () => {
+    expect(() =>
+      searchStatementsInputSchema.parse({ query: 'запрос', sourceId: 'invalid' }),
+    ).toThrow();
   });
 });
 
@@ -64,6 +85,7 @@ describe('statementDocumentSchema', () => {
     const document = {
       _id: randomUUID(),
       sourceId: new ObjectId(),
+      researchId: null,
       authorId: null,
       text: 'Тезис',
       subtext: null,
@@ -76,11 +98,29 @@ describe('statementDocumentSchema', () => {
     expect(statementDocumentSchema.parse(document)).toEqual(document);
   });
 
+  it('accepts a statement created in a research', () => {
+    const document = {
+      _id: randomUUID(),
+      sourceId: null,
+      researchId: new ObjectId(),
+      authorId: null,
+      text: 'Тезис',
+      subtext: null,
+      sourceSegments: [],
+      order: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    expect(statementDocumentSchema.parse(document)).toEqual(document);
+  });
+
   it('rejects a missing authorId', () => {
     expect(() =>
       statementDocumentSchema.parse({
         _id: randomUUID(),
         sourceId: new ObjectId(),
+        researchId: null,
         text: 'Тезис',
         subtext: null,
         sourceSegments: [],
@@ -96,6 +136,7 @@ describe('statementDocumentSchema', () => {
       statementDocumentSchema.parse({
         _id: randomUUID(),
         sourceId: new ObjectId(),
+        researchId: null,
         authorId: null,
         text: 'Тезис',
         subtext: null,

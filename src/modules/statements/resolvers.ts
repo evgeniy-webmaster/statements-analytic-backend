@@ -22,6 +22,7 @@ interface UpdateStatementTextArgs {
 
 interface SearchStatementsArgs {
   readonly query: string;
+  readonly sourceId: string;
   readonly limit?: number | null;
   readonly score?: number | null;
 }
@@ -54,6 +55,7 @@ export const statementResolvers = {
       return withValidation(async () => {
         const input = searchStatementsInputSchema.parse({
           query: args.query,
+          sourceId: args.sourceId,
           limit: args.limit ?? undefined,
           score: args.score ?? undefined,
         });

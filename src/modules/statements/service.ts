@@ -18,8 +18,17 @@ export interface StatementInput {
   readonly order: number;
 }
 
+export interface ResearchStatementInput {
+  readonly id: string;
+  readonly researchId: string;
+  readonly text: string;
+  readonly order: number;
+  readonly createdAt: Date;
+}
+
 const STATEMENTS_COLLECTION = 'statements';
 const SOURCES_COLLECTION = 'sources';
+const RESEARCHES_COLLECTION = 'researches';
 
 export interface StatementsServiceDependencies {
   readonly db: Db;
@@ -33,13 +42,16 @@ export interface StatementsService {
     sourceId: string,
     statements: readonly StatementInput[],
   ) => Promise<void>;
+  readonly createInResearch: (input: ResearchStatementInput) => Promise<Statement>;
   readonly findByIds: (ids: readonly string[]) => Promise<Statement[]>;
+  readonly findDocumentById: (id: string) => Promise<StatementDocument | null>;
 }
 
 export function toStatement(document: StatementDocument): Statement {
   return statementSchema.parse({
     id: document._id,
-    sourceId: document.sourceId.toHexString(),
+    sourceId: document.sourceId?.toHexString() ?? null,
+    researchId: document.researchId?.toHexString() ?? null,
     authorId: document.authorId?.toHexString() ?? null,
     text: document.text,
     subtext: document.subtext,
@@ -55,6 +67,7 @@ export function createStatementsService(
 ): StatementsService {
   const statements = dependencies.db.collection<StatementDocument>(STATEMENTS_COLLECTION);
   const sources = dependencies.db.collection(SOURCES_COLLECTION);
+  const researches = dependencies.db.collection(RESEARCHES_COLLECTION);
 
   function currentDate(): Date {
     return dependencies.now?.() ?? new Date();
@@ -75,6 +88,33 @@ export function createStatementsService(
     }
   }
 
+  async function ensureStatementAccess(
+    document: StatementDocument,
+    scope: AccessScope,
+  ): Promise<void> {
+    if (document.sourceId !== null) {
+      await ensureSourceAccess(document.sourceId.toHexString(), scope);
+
+      return;
+    }
+
+    if (document.researchId === null) {
+      throw notFoundError('Statement');
+    }
+
+    const research = await researches.findOne(
+      {
+        _id: document.researchId,
+        ...(scope.isAdmin ? {} : { userId: scope.userId }),
+      },
+      { projection: { _id: 1 } },
+    );
+
+    if (research === null) {
+      throw notFoundError('Statement');
+    }
+  }
+
   return {
     async listBySource(sourceId: string, scope: AccessScope): Promise<Statement[]> {
       await ensureSourceAccess(sourceId, scope);
@@ -92,7 +132,7 @@ export function createStatementsService(
         throw notFoundError('Statement');
       }
 
-      await ensureSourceAccess(existing.sourceId.toHexString(), scope);
+      await ensureStatementAccess(existing, scope);
 
       const document = await statements.findOneAndUpdate(
         { _id: existing._id },
@@ -113,6 +153,7 @@ export function createStatementsService(
         statementDocumentSchema.parse({
           _id: input.id,
           sourceId: new ObjectId(sourceId),
+          researchId: null,
           authorId: input.authorId,
           text: input.text,
           subtext: input.subtext,
@@ -130,6 +171,25 @@ export function createStatementsService(
       }
     },
 
+    async createInResearch(input: ResearchStatementInput): Promise<Statement> {
+      const document = statementDocumentSchema.parse({
+        _id: input.id,
+        sourceId: null,
+        researchId: new ObjectId(input.researchId),
+        authorId: null,
+        text: input.text,
+        subtext: null,
+        sourceSegments: [],
+        order: input.order,
+        createdAt: input.createdAt,
+        updatedAt: input.createdAt,
+      });
+
+      await statements.insertOne(document);
+
+      return toStatement(document);
+    },
+
     async findByIds(ids: readonly string[]): Promise<Statement[]> {
       if (ids.length === 0) {
         return [];
@@ -142,6 +202,16 @@ export function createStatementsService(
         .map((id) => byId.get(id))
         .filter((document): document is StatementDocument => document !== undefined)
         .map(toStatement);
+    },
+
+    async findDocumentById(id: string): Promise<StatementDocument | null> {
+      const document = await statements.findOne({ _id: id });
+
+      if (document === null) {
+        return null;
+      }
+
+      return statementDocumentSchema.parse(document);
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { Db } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 import type { AccessScope } from '../../graphql/authorization.js';
 import type { EmbeddingsClient } from '../../integrations/embeddings.js';
 import type { StatementsVectorStore } from '../../integrations/vector-store.js';
@@ -32,27 +32,26 @@ export function createStatementSearchService(
   return {
     async search(input: SearchStatementsInput, scope: AccessScope): Promise<Statement[]> {
       const parsed = searchStatementsInputSchema.parse(input);
-      const accessibleSources = await sources
-        .find(
-          {
-            isArchived: false,
-            ...(scope.isAdmin ? {} : { userId: scope.userId }),
-          },
-          { projection: { _id: 1 } },
-        )
-        .toArray();
-      const sourceIds = accessibleSources.map((source) => source._id.toHexString());
+      const source = await sources.findOne(
+        {
+          _id: new ObjectId(parsed.sourceId),
+          isArchived: false,
+          ...(scope.isAdmin ? {} : { userId: scope.userId }),
+        },
+        { projection: { _id: 1 } },
+      );
 
-      if (sourceIds.length === 0) {
+      if (source === null) {
         return [];
       }
 
+      const sourceId = source._id.toHexString();
       const vector = await dependencies.embeddings.embed(parsed.query);
       const hits = await dependencies.vectorStore.search({
         vector,
         limit: parsed.limit,
         score: parsed.score,
-        sourceIds,
+        sourceIds: [sourceId],
       });
 
       if (hits.length === 0) {
@@ -60,7 +59,10 @@ export function createStatementSearchService(
       }
 
       const documents = await statements
-        .find({ _id: { $in: hits.map((hit) => hit.id) } })
+        .find({
+          _id: { $in: hits.map((hit) => hit.id) },
+          sourceId: new ObjectId(sourceId),
+        })
         .toArray();
       const byId = new Map(documents.map((document) => [document._id, document]));
 

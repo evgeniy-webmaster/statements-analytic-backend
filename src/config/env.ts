@@ -33,6 +33,9 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(100),
   RATE_LIMIT_WINDOW: z.string().min(1).default('1 minute'),
   CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
+  ANALYSIS_TOKENS_PER_WORD: z.coerce.number().positive().default(2),
+  ANALYSIS_PROMPT_TOKENS_PER_STATEMENT: z.coerce.number().int().nonnegative().default(700),
+  ANALYSIS_OUTPUT_TOKENS_PER_STATEMENT: z.coerce.number().int().nonnegative().default(600),
 });
 
 export type LogLevel = z.infer<typeof logLevelSchema>;
@@ -80,6 +83,11 @@ export interface AppConfig {
   };
   readonly cors: {
     readonly origins: readonly string[];
+  };
+  readonly analysis: {
+    readonly tokensPerWord: number;
+    readonly promptTokensPerStatement: number;
+    readonly outputTokensPerStatement: number;
   };
 }
 
@@ -132,6 +140,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
       origins: env.CORS_ORIGIN.split(',')
         .map((origin) => origin.trim())
         .filter((origin) => origin.length > 0),
+    },
+    analysis: {
+      tokensPerWord: env.ANALYSIS_TOKENS_PER_WORD,
+      promptTokensPerStatement: env.ANALYSIS_PROMPT_TOKENS_PER_STATEMENT,
+      outputTokensPerStatement: env.ANALYSIS_OUTPUT_TOKENS_PER_STATEMENT,
     },
   };
 }

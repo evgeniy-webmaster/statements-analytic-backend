@@ -19,7 +19,8 @@ interface FakeSource {
 interface FakeFilter {
   readonly userId?: string;
   readonly isArchived?: boolean;
-  readonly _id?: { readonly $in: readonly string[] };
+  readonly _id?: ObjectId | { readonly $in: readonly string[] };
+  readonly sourceId?: ObjectId;
 }
 
 interface FakeFindResult {
@@ -28,10 +29,24 @@ interface FakeFindResult {
 
 interface FakeCollection {
   find: (filter: FakeFilter) => FakeFindResult;
+  findOne: (filter: FakeFilter) => Promise<FakeSource | null>;
 }
 
 interface FakeDb {
   collection: (name: string) => FakeCollection;
+}
+
+function matchesSource(source: FakeSource, filter: FakeFilter): boolean {
+  const idMatches =
+    filter._id === undefined ||
+    (filter._id instanceof ObjectId && source._id.equals(filter._id)) ||
+    (!(filter._id instanceof ObjectId) && filter._id.$in.includes(source._id.toHexString()));
+
+  return (
+    idMatches &&
+    (filter.isArchived === undefined || source.isArchived === filter.isArchived) &&
+    (filter.userId === undefined || source.userId === filter.userId)
+  );
 }
 
 function createFakeDb(
@@ -47,27 +62,33 @@ function createFakeDb(
               if (name === 'sources') {
                 return Promise.resolve(
                   sources
-                    .filter(
-                      (source) =>
-                        (filter.isArchived === undefined ||
-                          source.isArchived === filter.isArchived) &&
-                        (filter.userId === undefined || source.userId === filter.userId),
-                    )
-                    .map((source) => ({ _id: source._id })),
+                    .filter((source) => matchesSource(source, filter))
+                    .map((source) => ({
+                      _id: source._id,
+                    })),
                 );
               }
 
               if (name === 'statements') {
-                const ids = filter._id?.$in ?? [];
+                const ids = filter._id instanceof ObjectId ? [] : (filter._id?.$in ?? []);
 
                 return Promise.resolve(
-                  statements.filter((statement) => ids.includes(statement._id)),
+                  statements.filter(
+                    (statement) =>
+                      ids.includes(statement._id) &&
+                      (filter.sourceId === undefined ||
+                        (statement.sourceId !== null &&
+                          statement.sourceId.equals(filter.sourceId))),
+                  ),
                 );
               }
 
               return Promise.resolve([]);
             },
           };
+        },
+        findOne(filter: FakeFilter): Promise<FakeSource | null> {
+          return Promise.resolve(sources.find((source) => matchesSource(source, filter)) ?? null);
         },
       };
     },
@@ -80,6 +101,7 @@ function createStatement(id: string, sourceId: ObjectId): StatementDocument {
   return {
     _id: id,
     sourceId,
+    researchId: null,
     authorId: null,
     text: `Тезис ${id}`,
     subtext: null,
@@ -113,6 +135,9 @@ describe('createStatementSearchService', () => {
       deleteBySource(): Promise<void> {
         return Promise.resolve();
       },
+      getVector(): Promise<number[] | null> {
+        return Promise.resolve(null);
+      },
       upsert(): Promise<void> {
         return Promise.resolve();
       },
@@ -135,7 +160,12 @@ describe('createStatementSearchService', () => {
 
     const service = createStatementSearchService({ db, embeddings, vectorStore });
     const results = await service.search(
-      { query: 'запрос', limit: 20, score: 0.43 },
+      {
+        query: 'запрос',
+        sourceId: accessibleSource.toHexString(),
+        limit: 20,
+        score: 0.43,
+      },
       { userId: 'user-1', isAdmin: false },
     );
 
@@ -146,7 +176,8 @@ describe('createStatementSearchService', () => {
     expect(results.map((statement) => statement.id)).toEqual([firstId, secondId]);
   });
 
-  it('returns an empty list when the user has no accessible sources', async () => {
+  it('returns an empty list when the source is not accessible', async () => {
+    const foreignSource = new ObjectId();
     const embeddings: EmbeddingsClient = {
       embed(): Promise<number[]> {
         return Promise.reject(new Error('Embeddings must not be called'));
@@ -159,6 +190,9 @@ describe('createStatementSearchService', () => {
       deleteBySource(): Promise<void> {
         return Promise.resolve();
       },
+      getVector(): Promise<number[] | null> {
+        return Promise.resolve(null);
+      },
       upsert(): Promise<void> {
         return Promise.resolve();
       },
@@ -168,14 +202,19 @@ describe('createStatementSearchService', () => {
     };
 
     const service = createStatementSearchService({
-      db: createFakeDb([], []),
+      db: createFakeDb([{ _id: foreignSource, userId: 'user-2', isArchived: false }], []),
       embeddings,
       vectorStore,
     });
 
     await expect(
       service.search(
-        { query: 'запрос', limit: 20, score: 0.43 },
+        {
+          query: 'запрос',
+          sourceId: foreignSource.toHexString(),
+          limit: 20,
+          score: 0.43,
+        },
         { userId: 'user-1', isAdmin: false },
       ),
     ).resolves.toEqual([]);

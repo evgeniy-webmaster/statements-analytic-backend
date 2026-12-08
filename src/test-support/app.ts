@@ -11,9 +11,13 @@ import { loadConfig, type AppConfig } from '../config/env.js';
 import { parseNatsUrl } from '../integrations/nats-url.js';
 import {
   extractResultMessageId,
+  pairSearchResultMessageId,
+  PAIRS_SEARCH_RESULTS_SUBJECT,
+  PAIRS_SEARCH_STREAM,
   STATEMENTS_EXTRACT_RESULTS_SUBJECT,
   STATEMENTS_EXTRACT_STREAM,
 } from '../modules/processing/contract.js';
+import type { PairSearchResultMessage } from '../modules/pairs/validation.js';
 import type { ExtractResult } from '../modules/processing/validation.js';
 
 const DEFAULT_MONGO_TEST_URL = 'mongodb://mongo:27017/statement_analytic_test';
@@ -39,6 +43,7 @@ export interface TestApp {
     token?: string,
   ) => Promise<GraphQLResponse<TData>>;
   readonly publishExtractResult: (result: ExtractResult) => Promise<void>;
+  readonly publishPairResult: (result: PairSearchResultMessage) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -132,10 +137,12 @@ async function resetTestStream(): Promise<void> {
   try {
     const manager = await connection.jetstreamManager();
 
-    try {
-      await manager.streams.delete(STATEMENTS_EXTRACT_STREAM);
-    } catch {
-      // Потока ещё нет — это ожидаемое состояние перед прогоном.
+    for (const stream of [STATEMENTS_EXTRACT_STREAM, PAIRS_SEARCH_STREAM]) {
+      try {
+        await manager.streams.delete(stream);
+      } catch {
+        // Потока ещё нет — это ожидаемое состояние перед прогоном.
+      }
     }
   } finally {
     await connection.drain();
@@ -201,6 +208,11 @@ export async function createTestApp(): Promise<TestApp> {
     async publishExtractResult(result: ExtractResult): Promise<void> {
       await app.nats.jetstream.publish(STATEMENTS_EXTRACT_RESULTS_SUBJECT, JSON.stringify(result), {
         msgID: extractResultMessageId(result.sourceId, result.updatedAt),
+      });
+    },
+    async publishPairResult(result: PairSearchResultMessage): Promise<void> {
+      await app.nats.jetstream.publish(PAIRS_SEARCH_RESULTS_SUBJECT, JSON.stringify(result), {
+        msgID: pairSearchResultMessageId(result.taskId, result.statementId),
       });
     },
     async close(): Promise<void> {

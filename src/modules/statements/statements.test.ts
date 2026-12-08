@@ -48,6 +48,7 @@ interface SearchStatementsData {
 interface StatementSeed {
   readonly _id: string;
   readonly sourceId: ObjectId;
+  readonly researchId: ObjectId | null;
   readonly authorId: ObjectId | null;
   readonly text: string;
   readonly subtext: string | null;
@@ -104,8 +105,8 @@ const UPDATE_STATEMENT_TEXT_MUTATION = `
 `;
 
 const SEARCH_STATEMENTS_QUERY = `
-  query SearchStatements($query: String!, $limit: Int, $score: Float) {
-    searchStatements(query: $query, limit: $limit, score: $score) {
+  query SearchStatements($query: String!, $sourceId: ID!, $limit: Int, $score: Float) {
+    searchStatements(query: $query, sourceId: $sourceId, limit: $limit, score: $score) {
       ${STATEMENT_FIELDS}
     }
   }
@@ -179,6 +180,7 @@ describe('statements GraphQL module [integration]', () => {
       {
         _id: firstId,
         sourceId: new ObjectId(sourceId),
+        researchId: null,
         authorId: null,
         text: 'Первый тезис',
         subtext: null,
@@ -190,6 +192,7 @@ describe('statements GraphQL module [integration]', () => {
       {
         _id: secondId,
         sourceId: new ObjectId(sourceId),
+        researchId: null,
         authorId,
         text: 'Второй тезис',
         subtext: 'Сарказм',
@@ -201,6 +204,7 @@ describe('statements GraphQL module [integration]', () => {
       {
         _id: thirdId,
         sourceId: new ObjectId(sourceId),
+        researchId: null,
         authorId: null,
         text: 'Третий тезис',
         subtext: null,
@@ -388,19 +392,19 @@ describe('statements GraphQL module [integration]', () => {
         {
           id: seeded.first.id,
           vector: firstVector,
-          payload: { sourceId, authorId: null },
+          payload: { sourceId, researchId: null, authorId: null },
         },
         {
           id: seeded.third.id,
           vector: thirdVector,
-          payload: { sourceId, authorId: null },
+          payload: { sourceId, researchId: null, authorId: null },
         },
       ],
     });
 
     const response = await testApp.graphql<SearchStatementsData>(
       SEARCH_STATEMENTS_QUERY,
-      { query: seeded.first.text, limit: 10, score: 0.1 },
+      { query: seeded.first.text, sourceId, limit: 10, score: 0.1 },
       userToken,
     );
 

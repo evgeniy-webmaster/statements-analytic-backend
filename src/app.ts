@@ -84,6 +84,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     resolvers,
     path: '/graphql',
     cache: false,
+    allowBatchedQueries: true,
     graphiql: !config.isProduction,
     validationRules: ({ variables }) => [
       ...(config.isProduction ? [NoSchemaIntrospectionCustomRule] : []),

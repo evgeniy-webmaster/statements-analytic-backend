@@ -13,6 +13,48 @@ export async function ensureIndexes(db: Db): Promise<void> {
       key: { sourceId: 1, order: 1 },
       name: 'statements_source_order',
     },
+    {
+      key: { researchId: 1, order: 1 },
+      name: 'statements_research_order',
+    },
+  ]);
+
+  await db.collection('researches').createIndexes([
+    {
+      key: { userId: 1, createdAt: -1 },
+      name: 'researches_owner_created',
+    },
+  ]);
+
+  await db.collection('statementsPairs').createIndexes([
+    {
+      key: { researchId: 1, type: 1, statement1Id: 1, statement2Id: 1 },
+      name: 'statements_pairs_unique',
+      unique: true,
+    },
+    {
+      key: { researchId: 1, type: 1, statement1Id: 1, pinOrder: 1 },
+      name: 'statements_pairs_pinned',
+    },
+    {
+      key: { researchId: 1, type: 1, statement1Id: 1, createdAt: 1 },
+      name: 'statements_pairs_source_created',
+    },
+    {
+      key: { researchId: 1, statement2Id: 1 },
+      name: 'statements_pairs_found',
+    },
+  ]);
+
+  await db.collection('tasks').createIndexes([
+    {
+      key: { researchId: 1, createdAt: -1 },
+      name: 'tasks_research_created',
+    },
+    {
+      key: { researchId: 1, type: 1, done: 1 },
+      name: 'tasks_research_type_done',
+    },
   ]);
 
   await db.collection('authors').createIndexes([

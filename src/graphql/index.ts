@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { healthResolvers } from '../modules/health/resolvers.js';
+import { pairResolvers } from '../modules/pairs/resolvers.js';
+import { researchResolvers } from '../modules/researches/resolvers.js';
 import { sourceResolvers } from '../modules/sources/resolvers.js';
 import { statementResolvers } from '../modules/statements/resolvers.js';
 
@@ -43,11 +45,15 @@ export const resolvers = {
   Query: {
     _empty: (): boolean => true,
     ...healthResolvers.Query,
+    ...pairResolvers.Query,
+    ...researchResolvers.Query,
     ...sourceResolvers.Query,
     ...statementResolvers.Query,
   },
   Mutation: {
     _empty: (): boolean => true,
+    ...pairResolvers.Mutation,
+    ...researchResolvers.Mutation,
     ...sourceResolvers.Mutation,
     ...statementResolvers.Mutation,
   },
@@ -55,4 +61,5 @@ export const resolvers = {
     ...statementResolvers.Source,
   },
   Statement: statementResolvers.Statement,
+  StatementSearchItem: researchResolvers.StatementSearchItem,
 };

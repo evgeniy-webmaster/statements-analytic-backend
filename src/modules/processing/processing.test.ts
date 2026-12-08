@@ -264,7 +264,7 @@ describe('statements extraction results [integration]', () => {
     }
 
     for (const point of [firstPoint, secondPoint]) {
-      expect(point.payload).toEqual({ sourceId: source.id, authorId });
+      expect(point.payload).toEqual({ sourceId: source.id, researchId: null, authorId });
       expect(storedVector(point)).toHaveLength(testApp.app.qdrant.dimension);
     }
 

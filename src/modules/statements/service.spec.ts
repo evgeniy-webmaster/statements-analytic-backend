@@ -10,6 +10,7 @@ function createDocument(overrides: Partial<StatementDocument> = {}): StatementDo
   return {
     _id: randomUUID(),
     sourceId: new ObjectId(),
+    researchId: null,
     authorId: null,
     text: 'Тезис',
     subtext: null,
@@ -27,7 +28,8 @@ describe('toStatement', () => {
 
     expect(toStatement(document)).toEqual({
       id: document._id,
-      sourceId: document.sourceId.toHexString(),
+      sourceId: document.sourceId?.toHexString() ?? null,
+      researchId: null,
       authorId: null,
       text: 'Тезис',
       subtext: null,
@@ -35,6 +37,16 @@ describe('toStatement', () => {
       order: 1,
       createdAt: createdAt.toISOString(),
       updatedAt: createdAt.toISOString(),
+    });
+  });
+
+  it('maps a statement created in a research', () => {
+    const researchId = new ObjectId();
+    const document = createDocument({ sourceId: null, researchId });
+
+    expect(toStatement(document)).toMatchObject({
+      sourceId: null,
+      researchId: researchId.toHexString(),
     });
   });
 
