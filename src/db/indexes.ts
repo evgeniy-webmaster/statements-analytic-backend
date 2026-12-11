@@ -55,6 +55,14 @@ export async function ensureIndexes(db: Db): Promise<void> {
       key: { researchId: 1, type: 1, done: 1 },
       name: 'tasks_research_type_done',
     },
+    {
+      key: { researchId: 1, done: 1 },
+      name: 'tasks_research_done',
+    },
+    {
+      key: { done: 1 },
+      name: 'tasks_done',
+    },
   ]);
 
   await db.collection('authors').createIndexes([

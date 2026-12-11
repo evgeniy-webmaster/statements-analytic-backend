@@ -5,6 +5,7 @@ import { createPairResultHandler } from '../modules/pairs/result-handler.js';
 import { startPairResultConsumer } from '../modules/pairs/result-consumer.js';
 import { startProcessingConsumer } from '../modules/processing/consumer.js';
 import { createProcessingResultHandler } from '../modules/processing/result-handler.js';
+import { createTaskEventsPublisher } from '../modules/tasks/events.js';
 
 const processingPlugin: FastifyPluginAsync = async (app) => {
   const vectorStore = createStatementsVectorStore(app.qdrant.client, app.qdrant.collection);
@@ -18,7 +19,12 @@ const processingPlugin: FastifyPluginAsync = async (app) => {
     handler,
     logger: app.log,
   });
-  const pairHandler = createPairResultHandler({ db: app.mongo.db });
+  const taskEvents = createTaskEventsPublisher({
+    db: app.mongo.db,
+    pubsub: app.graphql.pubsub,
+    logger: app.log,
+  });
+  const pairHandler = createPairResultHandler({ db: app.mongo.db, taskEvents });
   const pairConsumer = await startPairResultConsumer({
     jetstream: app.nats.jetstream,
     handler: pairHandler,

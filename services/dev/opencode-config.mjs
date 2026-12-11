@@ -40,7 +40,18 @@ async function main() {
   }
 
   const defaultModel = `${PROVIDER_ID}/${modelNames[0]}`;
-  const models = Object.fromEntries(modelNames.map((name) => [name, { name }]));
+  const models = Object.fromEntries(
+    modelNames.map((name) => [
+      name,
+      {
+        name,
+        modalities: {
+          input: ['text', 'image'],
+          output: ['text'],
+        },
+      },
+    ]),
+  );
   const config = {
     $schema: 'https://opencode.ai/config.json',
     model: defaultModel,

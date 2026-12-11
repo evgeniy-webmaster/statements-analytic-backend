@@ -4,6 +4,7 @@ import type { ValidationRule } from 'graphql';
 import type * as ComplexityModule from 'graphql-query-complexity';
 import mercurius from 'mercurius';
 import { loadConfig, type AppConfig } from './config/env.js';
+import { requireSourceAccess } from './graphql/authorization.js';
 import type { GraphQLContext } from './graphql/context.js';
 import { resolvers, schema } from './graphql/index.js';
 import { createDepthLimitRule, skipIntrospection } from './graphql/limits.js';
@@ -11,7 +12,7 @@ import { serializeError } from './logging/serialize-error.js';
 import configPlugin from './plugins/config.js';
 import embeddingsPlugin from './plugins/embeddings.js';
 import indexesPlugin from './plugins/indexes.js';
-import jwtPlugin from './plugins/jwt.js';
+import jwtPlugin, { extractBearerToken, verifyJwtUser, type JwtUser } from './plugins/jwt.js';
 import mongodbPlugin from './plugins/mongodb.js';
 import natsPlugin from './plugins/nats.js';
 import processingPlugin from './plugins/processing.js';
@@ -77,7 +78,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(embeddingsPlugin);
   await app.register(qdrantPlugin);
   await app.register(natsPlugin);
-  await app.register(processingPlugin);
 
   await app.register(mercurius, {
     schema,
@@ -86,6 +86,32 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     cache: false,
     allowBatchedQueries: true,
     graphiql: !config.isProduction,
+    subscription: {
+      onConnect: (data: {
+        readonly type: 'connection_init';
+        readonly payload: unknown;
+      }): { readonly user: JwtUser } | false => {
+        const payload = data.payload;
+        const source =
+          payload !== null && typeof payload === 'object' && 'headers' in payload
+            ? (payload as { readonly headers: unknown }).headers
+            : payload;
+        const token = extractBearerToken(source);
+
+        if (token === null) {
+          return false;
+        }
+
+        try {
+          const user = verifyJwtUser(app, token);
+          requireSourceAccess(user);
+
+          return { user };
+        } catch {
+          return false;
+        }
+      },
+    },
     validationRules: ({ variables }) => [
       ...(config.isProduction ? [NoSchemaIntrospectionCustomRule] : []),
       createDepthLimitRule(config.graphql.queryDepthLimit),
@@ -102,6 +128,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       user: request.user ?? null,
     }),
   });
+
+  await app.register(processingPlugin);
 
   return app;
 }

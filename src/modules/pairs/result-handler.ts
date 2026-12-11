@@ -2,6 +2,7 @@ import { ObjectId, type Db } from 'mongodb';
 import { taskDocumentSchema, type TaskDocument } from '../analysis/validation.js';
 import type { ResearchDocument } from '../researches/validation.js';
 import type { StatementDocument } from '../statements/validation.js';
+import type { TaskEventsPublisher } from '../tasks/events.js';
 import type { PairSearchResultMessage, StatementPairDocument } from './validation.js';
 
 const TASKS_COLLECTION = 'tasks';
@@ -11,6 +12,7 @@ const STATEMENTS_PAIRS_COLLECTION = 'statementsPairs';
 
 export interface PairResultHandlerDependencies {
   readonly db: Db;
+  readonly taskEvents: TaskEventsPublisher;
   readonly now?: () => Date;
 }
 
@@ -155,7 +157,14 @@ export function createPairResultHandler(
         !updated.done &&
         updated.statements.every((statement) => statement.done)
       ) {
-        await tasks.updateOne({ _id: updated._id, done: false }, { $set: { done: true } });
+        const completion = await tasks.updateOne(
+          { _id: updated._id, done: false },
+          { $set: { done: true } },
+        );
+
+        if (completion.modifiedCount === 1) {
+          await dependencies.taskEvents.notifyResearchChanged(updated.researchId);
+        }
       }
     },
   };

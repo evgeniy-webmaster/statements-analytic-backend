@@ -13,6 +13,7 @@ import { researchOwnerFilter } from '../researches/service.js';
 import type { ResearchDocument } from '../researches/validation.js';
 import { toStatement } from '../statements/service.js';
 import type { StatementDocument } from '../statements/validation.js';
+import type { TaskEventsPublisher } from '../tasks/events.js';
 import { createCandidateAnalysisService, type StatementWithCandidates } from './analysis.js';
 import { estimateAnalysisTokens, type AnalysisEstimateConfig } from './logic.js';
 import type { PairSearchQueue } from './queue.js';
@@ -48,6 +49,7 @@ export interface PairsServiceDependencies {
   readonly vectorStore: StatementsVectorStore;
   readonly queue: PairSearchQueue;
   readonly config: AnalysisEstimateConfig;
+  readonly taskEvents: TaskEventsPublisher;
   readonly now?: () => Date;
 }
 
@@ -283,6 +285,8 @@ export function createPairsService(dependencies: PairsServiceDependencies): Pair
         await tasks.deleteOne({ _id: taskId });
         throw error;
       }
+
+      await dependencies.taskEvents.notifyResearchChanged(context.research._id);
 
       return document;
     },

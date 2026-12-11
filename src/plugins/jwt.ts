@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import jwt from '@fastify/jwt';
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { z } from 'zod';
+import { unauthenticatedError } from '../graphql/errors.js';
 
 export const jwtPayloadSchema = z
   .object({
@@ -17,6 +18,49 @@ export const jwtPayloadSchema = z
   .strict();
 
 export type JwtUser = z.infer<typeof jwtPayloadSchema>;
+
+/**
+ * Извлекает bearer-токен из заголовка `Authorization` (без учёта регистра).
+ */
+export function extractBearerToken(source: unknown): string | null {
+  if (source === null || typeof source !== 'object') {
+    return null;
+  }
+
+  const record = source as Record<string, unknown>;
+  const raw = record.authorization ?? record.Authorization;
+
+  if (typeof raw !== 'string') {
+    return null;
+  }
+
+  const match = /^Bearer\s+(.+)$/i.exec(raw.trim());
+  const token = match?.[1]?.trim() ?? '';
+
+  return token.length === 0 ? null : token;
+}
+
+/**
+ * Проверяет JWT и возвращает валидированного пользователя.
+ * Бросает `UNAUTHENTICATED` при невалидном токене или payload.
+ */
+export function verifyJwtUser(app: FastifyInstance, token: string): JwtUser {
+  let payload: unknown;
+
+  try {
+    payload = app.jwt.verify(token);
+  } catch {
+    throw unauthenticatedError();
+  }
+
+  const parsed = jwtPayloadSchema.safeParse(payload);
+
+  if (!parsed.success) {
+    throw unauthenticatedError();
+  }
+
+  return parsed.data;
+}
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {

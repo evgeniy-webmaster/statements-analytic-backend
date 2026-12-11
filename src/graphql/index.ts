@@ -5,6 +5,7 @@ import { pairResolvers } from '../modules/pairs/resolvers.js';
 import { researchResolvers } from '../modules/researches/resolvers.js';
 import { sourceResolvers } from '../modules/sources/resolvers.js';
 import { statementResolvers } from '../modules/statements/resolvers.js';
+import { taskResolvers } from '../modules/tasks/resolvers.js';
 
 const baseSchema = `
 """
@@ -49,6 +50,7 @@ export const resolvers = {
     ...researchResolvers.Query,
     ...sourceResolvers.Query,
     ...statementResolvers.Query,
+    ...taskResolvers.Query,
   },
   Mutation: {
     _empty: (): boolean => true,
@@ -56,6 +58,9 @@ export const resolvers = {
     ...researchResolvers.Mutation,
     ...sourceResolvers.Mutation,
     ...statementResolvers.Mutation,
+  },
+  Subscription: {
+    ...taskResolvers.Subscription,
   },
   Source: {
     ...statementResolvers.Source,

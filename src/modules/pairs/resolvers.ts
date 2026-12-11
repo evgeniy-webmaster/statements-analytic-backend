@@ -4,6 +4,7 @@ import type { GraphQLContext } from '../../graphql/context.js';
 import { toValidationGraphQLError } from '../../graphql/errors.js';
 import { createStatementsVectorStore } from '../../integrations/vector-store.js';
 import { toTask, type Task } from '../analysis/validation.js';
+import { createTaskEventsPublisher } from '../tasks/events.js';
 import { createNatsPairSearchQueue } from './queue.js';
 import { createPairsSearchService, type PairsSearchService } from './search.js';
 import { createPairsService, type PairsService } from './service.js';
@@ -101,6 +102,11 @@ function createService(context: GraphQLContext): PairsService {
     ),
     queue: createNatsPairSearchQueue(context.app.nats.jetstream),
     config: context.app.config.analysis,
+    taskEvents: createTaskEventsPublisher({
+      db: context.app.mongo.db,
+      pubsub: context.app.graphql.pubsub,
+      logger: context.app.log,
+    }),
   });
 }
 

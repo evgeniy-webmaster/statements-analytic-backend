@@ -157,6 +157,18 @@ const RESEARCH_TASKS_QUERY = `
   }
 `;
 
+const ACTIVE_TASKS_QUERY = `
+  query ActiveTasks {
+    hasActiveTasks
+  }
+`;
+
+const ACTIVE_TASKS_SUBSCRIPTION = `
+  subscription ActiveTasksChanged {
+    activeTasksChanged
+  }
+`;
+
 const PAIRS_QUERY = `
   query Pairs($researchId: ID!, $statementId: ID!, $type: PairType!, $pinned: Boolean) {
     statementPairs(
@@ -809,5 +821,144 @@ describe('pairs GraphQL module [integration]', () => {
 
     expect(started.data?.startPairSearch).toBeNull();
     expect(started.errors?.[0]?.extensions?.code).toBe('CONFLICT');
+  });
+
+  it('reports hasActiveTasks only for the owner of active tasks', async () => {
+    const { researchId, sourceId } = await createResearchWithSource();
+    const first = await seedStatement({ sourceId, text: 'Первый', order: 1 });
+    const second = await seedStatement({ sourceId, text: 'Второй', order: 2 });
+
+    await upsertVectors([first, second], sourceId, researchId);
+
+    const before = await testApp.graphql<{ hasActiveTasks: boolean }>(
+      ACTIVE_TASKS_QUERY,
+      undefined,
+      userToken,
+    );
+
+    expect(before.data?.hasActiveTasks).toBe(false);
+
+    const started = await testApp.graphql<{ startPairSearch: TaskData }>(
+      START_SEARCH_MUTATION,
+      { researchId, statementIds: [first], type: 'CONTRADICTION', sensitivity: 50 },
+      userToken,
+    );
+    const task = started.data?.startPairSearch;
+
+    if (task === undefined) {
+      throw new Error('Task was not started');
+    }
+
+    const during = await testApp.graphql<{ hasActiveTasks: boolean }>(
+      ACTIVE_TASKS_QUERY,
+      undefined,
+      userToken,
+    );
+    const otherUser = await testApp.graphql<{ hasActiveTasks: boolean }>(
+      ACTIVE_TASKS_QUERY,
+      undefined,
+      otherUserToken,
+    );
+
+    expect(during.data?.hasActiveTasks).toBe(true);
+    expect(otherUser.data?.hasActiveTasks).toBe(false);
+
+    await testApp.publishPairResult({
+      taskId: task.id,
+      statementId: first,
+      pairs: [],
+      usage: {
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        outputTokens: 1,
+        reasoningTokens: 0,
+      },
+      error: null,
+    });
+
+    await waitForTask(researchId, task.id);
+
+    const after = await testApp.graphql<{ hasActiveTasks: boolean }>(
+      ACTIVE_TASKS_QUERY,
+      undefined,
+      userToken,
+    );
+
+    expect(after.data?.hasActiveTasks).toBe(false);
+  });
+
+  it('delivers activeTasksChanged to the owner only', async () => {
+    const { researchId, sourceId } = await createResearchWithSource();
+    const first = await seedStatement({ sourceId, text: 'Первый', order: 1 });
+    const second = await seedStatement({ sourceId, text: 'Второй', order: 2 });
+
+    await upsertVectors([first, second], sourceId, researchId);
+
+    const ownerSubscription = await testApp.subscribe<{ activeTasksChanged: boolean }>(
+      ACTIVE_TASKS_SUBSCRIPTION,
+      userToken,
+    );
+    const otherSubscription = await testApp.subscribe<{ activeTasksChanged: boolean }>(
+      ACTIVE_TASKS_SUBSCRIPTION,
+      otherUserToken,
+    );
+
+    try {
+      await ownerSubscription.ready();
+      await otherSubscription.ready();
+
+      const started = await testApp.graphql<{ startPairSearch: TaskData }>(
+        START_SEARCH_MUTATION,
+        { researchId, statementIds: [first], type: 'CONTRADICTION', sensitivity: 50 },
+        userToken,
+      );
+      const task = started.data?.startPairSearch;
+
+      if (task === undefined) {
+        throw new Error('Task was not started');
+      }
+
+      const startedEvent = await ownerSubscription.next();
+
+      expect(startedEvent.data?.activeTasksChanged).toBe(true);
+
+      await testApp.publishPairResult({
+        taskId: task.id,
+        statementId: first,
+        pairs: [],
+        usage: {
+          inputTokens: 1,
+          cachedInputTokens: 0,
+          outputTokens: 1,
+          reasoningTokens: 0,
+        },
+        error: null,
+      });
+
+      await waitForTask(researchId, task.id);
+
+      const completedEvent = await ownerSubscription.next();
+
+      expect(completedEvent.data?.activeTasksChanged).toBe(false);
+      await expect(otherSubscription.next(1_000)).rejects.toThrow(
+        'Timed out waiting for a subscription event',
+      );
+    } finally {
+      await ownerSubscription.close();
+      await otherSubscription.close();
+    }
+  });
+
+  it('rejects subscriptions without a valid JWT', async () => {
+    const unauthorized = await testApp.subscribe<{ activeTasksChanged: boolean }>(
+      ACTIVE_TASKS_SUBSCRIPTION,
+      '',
+    );
+
+    try {
+      await expect(unauthorized.next(5_000)).rejects.toThrow();
+    } finally {
+      await unauthorized.close();
+    }
   });
 });
