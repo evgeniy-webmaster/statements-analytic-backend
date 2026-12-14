@@ -9,30 +9,54 @@ const OWNER_ID = 'user-1';
 interface FakeDb {
   readonly db: Db;
   readonly researchesFindOne: ReturnType<typeof vi.fn>;
+  readonly researchesFind: ReturnType<typeof vi.fn>;
+  readonly sourcesFindOne: ReturnType<typeof vi.fn>;
+  readonly sourcesFind: ReturnType<typeof vi.fn>;
 }
 
 function createFakeDb(options: {
   readonly research: { readonly _id: ObjectId; readonly userId: string } | null;
+  readonly source?: {
+    readonly _id: ObjectId;
+    readonly userId: string;
+    readonly isArchived?: boolean;
+  } | null;
+  readonly accessibleSources?: ReadonlyArray<{ readonly _id: ObjectId }>;
   readonly activeTask: { readonly _id: ObjectId } | null;
 }): FakeDb {
+  const source = options.source ?? null;
   const researchesFindOne = vi.fn((): Promise<typeof options.research> =>
     Promise.resolve(options.research),
   );
+  const sourcesFindOne = vi.fn((): Promise<typeof source> => Promise.resolve(source));
   const researchesFind = vi.fn(() => ({
     toArray: (): Promise<ReadonlyArray<{ readonly _id: ObjectId }>> =>
       Promise.resolve(options.research === null ? [] : [{ _id: options.research._id }]),
+  }));
+  const accessibleSources =
+    options.accessibleSources ?? (source === null ? [] : [{ _id: source._id }]);
+  const sourcesFind = vi.fn(() => ({
+    toArray: (): Promise<ReadonlyArray<{ readonly _id: ObjectId }>> =>
+      Promise.resolve(accessibleSources),
   }));
   const tasksFindOne = vi.fn((): Promise<{ readonly _id: ObjectId } | null> =>
     Promise.resolve(options.activeTask),
   );
   const db = {
-    collection: (name: string): unknown =>
-      name === 'researches'
-        ? { find: researchesFind, findOne: researchesFindOne }
-        : { findOne: tasksFindOne },
+    collection: (name: string): unknown => {
+      if (name === 'researches') {
+        return { find: researchesFind, findOne: researchesFindOne };
+      }
+
+      if (name === 'sources') {
+        return { find: sourcesFind, findOne: sourcesFindOne };
+      }
+
+      return { findOne: tasksFindOne };
+    },
   } as unknown as Db;
 
-  return { db, researchesFindOne };
+  return { db, researchesFindOne, researchesFind, sourcesFindOne, sourcesFind };
 }
 
 function createLogger(): {
@@ -72,6 +96,14 @@ describe('createTaskEventsPublisher', () => {
       topic: 'activeTasks:user:user-1',
       payload: true,
     });
+    expect(fake.researchesFind).toHaveBeenCalledWith(
+      { userId: OWNER_ID },
+      { projection: { _id: 1 } },
+    );
+    expect(fake.sourcesFind).toHaveBeenCalledWith(
+      { isArchived: false, userId: OWNER_ID },
+      { projection: { _id: 1 } },
+    );
   });
 
   it('publishes false when no active tasks remain', async () => {
@@ -110,6 +142,82 @@ describe('createTaskEventsPublisher', () => {
     await publisher.notifyResearchChanged(researchId);
 
     expect(fake.researchesFindOne).toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes the recomputed state to the source owner', async () => {
+    const sourceId = new ObjectId();
+    const fake = createFakeDb({
+      research: null,
+      source: { _id: sourceId, userId: OWNER_ID },
+      activeTask: { _id: new ObjectId() },
+    });
+    const publish = vi.fn();
+    const { logger } = createLogger();
+    const publisher = createTaskEventsPublisher({
+      db: fake.db,
+      pubsub: { publish },
+      logger,
+    });
+
+    await publisher.notifySourceChanged(sourceId);
+
+    expect(fake.sourcesFindOne).toHaveBeenCalledWith(
+      { _id: sourceId },
+      { projection: { userId: 1 } },
+    );
+    expect(publish).toHaveBeenCalledWith({
+      topic: 'activeTasks:user:user-1',
+      payload: true,
+    });
+  });
+
+  it('finds an archived source owner but excludes archived sources from activity', async () => {
+    const sourceId = new ObjectId();
+    const fake = createFakeDb({
+      research: null,
+      source: { _id: sourceId, userId: OWNER_ID, isArchived: true },
+      accessibleSources: [],
+      activeTask: null,
+    });
+    const publish = vi.fn();
+    const { logger } = createLogger();
+    const publisher = createTaskEventsPublisher({
+      db: fake.db,
+      pubsub: { publish },
+      logger,
+    });
+
+    await publisher.notifySourceChanged(sourceId);
+
+    expect(fake.sourcesFindOne).toHaveBeenCalledWith(
+      { _id: sourceId },
+      { projection: { userId: 1 } },
+    );
+    expect(fake.sourcesFind).toHaveBeenCalledWith(
+      { isArchived: false, userId: OWNER_ID },
+      { projection: { _id: 1 } },
+    );
+    expect(publish).toHaveBeenCalledWith({
+      topic: 'activeTasks:user:user-1',
+      payload: false,
+    });
+  });
+
+  it('does not publish when the source is gone', async () => {
+    const sourceId = new ObjectId();
+    const fake = createFakeDb({ research: null, source: null, activeTask: null });
+    const publish = vi.fn();
+    const { logger } = createLogger();
+    const publisher = createTaskEventsPublisher({
+      db: fake.db,
+      pubsub: { publish },
+      logger,
+    });
+
+    await publisher.notifySourceChanged(sourceId);
+
+    expect(fake.sourcesFindOne).toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   });
 

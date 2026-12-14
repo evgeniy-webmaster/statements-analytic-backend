@@ -1,5 +1,5 @@
 import { ObjectId, type Db } from 'mongodb';
-import { taskDocumentSchema, type TaskDocument } from '../analysis/validation.js';
+import { pairsTaskDocumentSchema, type PairsTaskDocument } from '../analysis/validation.js';
 import type { ResearchDocument } from '../researches/validation.js';
 import type { StatementDocument } from '../statements/validation.js';
 import type { TaskEventsPublisher } from '../tasks/events.js';
@@ -23,7 +23,7 @@ export interface PairResultHandler {
 export function createPairResultHandler(
   dependencies: PairResultHandlerDependencies,
 ): PairResultHandler {
-  const tasks = dependencies.db.collection<TaskDocument>(TASKS_COLLECTION);
+  const tasks = dependencies.db.collection<PairsTaskDocument>(TASKS_COLLECTION);
   const researches = dependencies.db.collection<ResearchDocument>(RESEARCHES_COLLECTION);
   const statements = dependencies.db.collection<StatementDocument>(STATEMENTS_COLLECTION);
   const statementsPairs = dependencies.db.collection<StatementPairDocument>(
@@ -35,7 +35,7 @@ export function createPairResultHandler(
   }
 
   async function activeStatementIds(
-    task: TaskDocument,
+    task: PairsTaskDocument,
     pairs: PairSearchResultMessage['pairs'],
   ): Promise<Set<string>> {
     const ids = [...new Set(pairs.map((pair) => pair.statement2Id))];
@@ -69,7 +69,7 @@ export function createPairResultHandler(
         return;
       }
 
-      const parsedTask = taskDocumentSchema.parse(task);
+      const parsedTask = pairsTaskDocumentSchema.parse(task);
       const entry = parsedTask.statements.find(
         (statement) => statement.statementId === result.statementId,
       );
@@ -126,7 +126,7 @@ export function createPairResultHandler(
       };
 
       if (result.error !== null) {
-        set.error = result.error;
+        set['statements.$[entry].error'] = result.error;
       }
 
       await tasks.updateOne(

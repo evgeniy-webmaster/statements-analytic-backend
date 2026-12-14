@@ -4,9 +4,9 @@ import { conflictError, notFoundError } from '../../graphql/errors.js';
 import type { StatementsVectorStore } from '../../integrations/vector-store.js';
 import {
   emptyTokenUsage,
-  taskDocumentSchema,
+  pairsTaskDocumentSchema,
   toStoragePairType,
-  type TaskDocument,
+  type PairsTaskDocument,
   type TokenEstimate,
 } from '../analysis/validation.js';
 import { researchOwnerFilter } from '../researches/service.js';
@@ -56,7 +56,7 @@ export interface PairsServiceDependencies {
 export interface PairsService {
   readonly candidates: (input: unknown, scope: AccessScope) => Promise<StatementCandidate[]>;
   readonly estimate: (input: EstimateAnalysisInput, scope: AccessScope) => Promise<TokenEstimate>;
-  readonly start: (input: StartPairSearchInput, scope: AccessScope) => Promise<TaskDocument>;
+  readonly start: (input: StartPairSearchInput, scope: AccessScope) => Promise<PairsTaskDocument>;
   readonly pin: (input: PinStatementPairInput, scope: AccessScope) => Promise<StatementPair>;
   readonly unpin: (input: PinStatementPairInput, scope: AccessScope) => Promise<StatementPair>;
   readonly reorder: (
@@ -71,7 +71,7 @@ export interface PairsService {
 
 export function createPairsService(dependencies: PairsServiceDependencies): PairsService {
   const researches = dependencies.db.collection<ResearchDocument>('researches');
-  const tasks = dependencies.db.collection<TaskDocument>(TASKS_COLLECTION);
+  const tasks = dependencies.db.collection<PairsTaskDocument>(TASKS_COLLECTION);
   const statementsPairs = dependencies.db.collection<StatementPairDocument>(
     STATEMENTS_PAIRS_COLLECTION,
   );
@@ -216,12 +216,13 @@ export function createPairsService(dependencies: PairsServiceDependencies): Pair
       );
     },
 
-    async start(input: StartPairSearchInput, scope: AccessScope): Promise<TaskDocument> {
+    async start(input: StartPairSearchInput, scope: AccessScope): Promise<PairsTaskDocument> {
       const parsed = startPairSearchInputSchema.parse(input);
       const context = await candidates.loadContext(parsed.researchId, scope);
       const storageType = toStoragePairType(parsed.type);
       const overlappingTask = await tasks.findOne(
         {
+          kind: 'pairs_search',
           researchId: context.research._id,
           type: storageType,
           done: false,
@@ -253,18 +254,21 @@ export function createPairsService(dependencies: PairsServiceDependencies): Pair
       );
       const taskId = new ObjectId();
       const createdAt = currentDate();
-      const document = taskDocumentSchema.parse({
+      const document = pairsTaskDocumentSchema.parse({
         _id: taskId,
+        kind: 'pairs_search',
         researchId: context.research._id,
         type: storageType,
         sensitivity: parsed.sensitivity,
         statements: selected.map((statement) => ({
           statementId: statement.statementId,
           done: false,
+          error: null,
           candidates: statement.candidates.map((candidate) => candidate.statementId),
         })),
         done: false,
         error: null,
+        errorKind: null,
         estimate,
         usage: emptyTokenUsage(),
         createdAt,

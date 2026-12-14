@@ -43,12 +43,18 @@ interface AnalysisStatusData {
 
 interface TaskData {
   readonly id: string;
+  readonly kind: string;
   readonly researchId: string;
   readonly type: string;
   readonly sensitivity: number;
-  readonly statements: ReadonlyArray<{ readonly statementId: string; readonly done: boolean }>;
+  readonly statements: ReadonlyArray<{
+    readonly statementId: string;
+    readonly done: boolean;
+    readonly error: string | null;
+  }>;
   readonly done: boolean;
   readonly error: string | null;
+  readonly errorKind: string | null;
   readonly estimate: { readonly inputTokens: number; readonly outputTokens: number };
   readonly usage: {
     readonly inputTokens: number;
@@ -135,12 +141,14 @@ const RESEARCH_FIELDS = `
   analysisStatus { statementId type hasPairs taskDone }
   tasks {
     id
+    kind
     researchId
     type
     sensitivity
-    statements { statementId done }
+    statements { statementId done error }
     done
     error
+    errorKind
     estimate { inputTokens outputTokens }
     usage { inputTokens cachedInputTokens outputTokens reasoningTokens }
     createdAt
@@ -858,12 +866,14 @@ describe('researches GraphQL module [integration]', () => {
     await tasks.insertMany([
       {
         _id: new ObjectId(),
+        kind: 'pairs_search',
         researchId: new ObjectId(research.id),
         type: 'contradiction',
         sensitivity: 50,
-        statements: [{ statementId: first, done: true }],
+        statements: [{ statementId: first, done: true, error: null }],
         done: true,
         error: null,
+        errorKind: null,
         estimate: { inputTokens: 10, outputTokens: 20 },
         usage: {
           inputTokens: 1,
@@ -875,12 +885,14 @@ describe('researches GraphQL module [integration]', () => {
       },
       {
         _id: new ObjectId(),
+        kind: 'pairs_search',
         researchId: new ObjectId(research.id),
         type: 'time_shift',
         sensitivity: 50,
-        statements: [{ statementId: second, done: true }],
+        statements: [{ statementId: second, done: true, error: null }],
         done: true,
         error: null,
+        errorKind: null,
         estimate: { inputTokens: 30, outputTokens: 40 },
         usage: {
           inputTokens: 0,
@@ -892,12 +904,14 @@ describe('researches GraphQL module [integration]', () => {
       },
       {
         _id: new ObjectId(),
+        kind: 'pairs_search',
         researchId: new ObjectId(research.id),
         type: 'double_standard',
         sensitivity: 50,
-        statements: [{ statementId: removed, done: false }],
+        statements: [{ statementId: removed, done: false, error: null }],
         done: false,
         error: null,
+        errorKind: null,
         estimate: { inputTokens: 0, outputTokens: 0 },
         usage: {
           inputTokens: 0,
@@ -906,6 +920,17 @@ describe('researches GraphQL module [integration]', () => {
           reasoningTokens: 0,
         },
         createdAt: new Date('2026-01-03T00:00:00.000Z'),
+      },
+      {
+        _id: new ObjectId(),
+        kind: 'statements_extract',
+        sourceId: new ObjectId(source),
+        updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+        done: true,
+        error: null,
+        errorKind: null,
+        usage: null,
+        createdAt: new Date('2026-01-04T00:00:00.000Z'),
       },
     ]);
 
@@ -924,11 +949,17 @@ describe('researches GraphQL module [integration]', () => {
     const result = response.data?.research;
 
     expect(result?.statementsTotal).toBe(2);
+    expect(result?.tasks).toHaveLength(3);
     expect(result?.tasks.map((task) => task.type)).toEqual([
       'DOUBLE_STANDARD',
       'TIME_SHIFT',
       'CONTRADICTION',
     ]);
+    expect(result?.tasks[0]).toMatchObject({
+      kind: 'pairs_search',
+      errorKind: null,
+    });
+    expect(result?.tasks[0]?.statements[0]?.error).toBeNull();
     expect(result?.tasks[0]?.estimate).toEqual({ inputTokens: 0, outputTokens: 0 });
     expect(result?.analysisStatus).toHaveLength(2);
     expect(result?.analysisStatus).toEqual(

@@ -19,6 +19,8 @@ export const updateStatementTextInputSchema = z
 
 export type UpdateStatementTextInput = z.infer<typeof updateStatementTextInputSchema>;
 
+const SEARCH_STATEMENTS_LIMIT_MAX = 100;
+
 export const searchStatementsInputSchema = z
   .object({
     query: z
@@ -28,7 +30,12 @@ export const searchStatementsInputSchema = z
       .max(10_000)
       .refine((value) => value.trim().length > 0, 'Query must not be blank'),
     sourceId: objectIdSchema,
-    limit: z.number().int().min(1).max(100).default(20),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .transform((value) => Math.min(value, SEARCH_STATEMENTS_LIMIT_MAX))
+      .default(20),
     score: z.number().min(0).max(1).default(0.43),
   })
   .strict();

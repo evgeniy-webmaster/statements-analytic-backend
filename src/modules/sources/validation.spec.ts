@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
 import {
   createSourceInputSchema,
+  processingStatusSchema,
   sourceDocumentSchema,
   updateSourceTextInputSchema,
   updateSourceTitleInputSchema,
@@ -79,6 +80,18 @@ describe('updateSourceTextInputSchema', () => {
   });
 });
 
+describe('processingStatusSchema', () => {
+  it('accepts new, processing and processed', () => {
+    expect(processingStatusSchema.parse('new')).toBe('new');
+    expect(processingStatusSchema.parse('processing')).toBe('processing');
+    expect(processingStatusSchema.parse('processed')).toBe('processed');
+  });
+
+  it('rejects the removed failed status', () => {
+    expect(() => processingStatusSchema.parse('failed')).toThrow();
+  });
+});
+
 describe('sourceDocumentSchema', () => {
   it('accepts a valid MongoDB document and rejects unknown fields', () => {
     const document = {
@@ -96,6 +109,23 @@ describe('sourceDocumentSchema', () => {
 
     expect(sourceDocumentSchema.parse(document)).toEqual(document);
     expect(() => sourceDocumentSchema.parse({ ...document, injected: true })).toThrow();
+  });
+
+  it('rejects the removed failed processing status', () => {
+    const document = {
+      _id: new ObjectId(),
+      title: 'Заголовок',
+      userId: 'user-1',
+      type: 'text',
+      text: 'Текст',
+      processingStatus: 'failed',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      processedAt: null,
+      isArchived: false,
+    };
+
+    expect(() => sourceDocumentSchema.parse(document)).toThrow();
   });
 
   it('rejects the removed authorId field', () => {

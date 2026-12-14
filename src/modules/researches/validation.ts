@@ -227,14 +227,25 @@ export const setSelectedPairsInputSchema = z
 
 export type SetSelectedPairsInput = z.infer<typeof setSelectedPairsInputSchema>;
 
+const SEARCH_RESEARCH_STATEMENTS_LIMIT_MAX = 500;
+
 export const searchResearchStatementsInputSchema = z
   .object({
     researchId: objectIdSchema,
     query: z.string().trim().max(10_000).optional(),
     sensitivity: researchSensitivitySchema.default(50),
     pinned: z.boolean().nullable().optional(),
-    limit: z.number().int().min(1).max(500).default(100),
-    offset: z.number().int().nonnegative().default(0),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .transform((value) => Math.min(value, SEARCH_RESEARCH_STATEMENTS_LIMIT_MAX))
+      .default(100),
+    offset: z
+      .number()
+      .int()
+      .transform((value) => Math.max(value, 0))
+      .default(0),
   })
   .strict();
 

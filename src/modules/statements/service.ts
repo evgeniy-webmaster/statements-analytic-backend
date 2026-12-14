@@ -1,6 +1,11 @@
 import { ObjectId, type Db, type Filter } from 'mongodb';
 import type { AccessScope } from '../../graphql/authorization.js';
 import { notFoundError } from '../../graphql/errors.js';
+import type { EmbeddingsClient } from '../../integrations/embeddings.js';
+import type {
+  StatementVectorPoint,
+  StatementsVectorStore,
+} from '../../integrations/vector-store.js';
 import {
   statementDocumentSchema,
   statementSchema,
@@ -32,6 +37,8 @@ const RESEARCHES_COLLECTION = 'researches';
 
 export interface StatementsServiceDependencies {
   readonly db: Db;
+  readonly embeddings?: EmbeddingsClient;
+  readonly vectorStore?: StatementsVectorStore;
   readonly now?: () => Date;
 }
 
@@ -71,6 +78,32 @@ export function createStatementsService(
 
   function currentDate(): Date {
     return dependencies.now?.() ?? new Date();
+  }
+
+  function toVectorPoint(document: StatementDocument, text: string): StatementVectorPoint {
+    return {
+      id: document._id,
+      sourceId: document.sourceId?.toHexString() ?? null,
+      researchId: document.researchId?.toHexString() ?? null,
+      authorId: document.authorId?.toHexString() ?? null,
+      text,
+    };
+  }
+
+  async function restoreVector(
+    vectorStore: StatementsVectorStore,
+    point: StatementVectorPoint,
+    vector: number[] | null,
+  ): Promise<void> {
+    if (vector === null) {
+      return;
+    }
+
+    try {
+      await vectorStore.upsert([point], [vector]);
+    } catch {
+      return;
+    }
   }
 
   async function ensureSourceAccess(sourceId: string, scope: AccessScope): Promise<void> {
@@ -134,13 +167,35 @@ export function createStatementsService(
 
       await ensureStatementAccess(existing, scope);
 
-      const document = await statements.findOneAndUpdate(
-        { _id: existing._id },
-        { $set: { text: input.text, updatedAt: currentDate() } },
-        { returnDocument: 'after' },
-      );
+      const embeddings = dependencies.embeddings;
+      const vectorStore = dependencies.vectorStore;
+
+      if (embeddings === undefined || vectorStore === undefined) {
+        throw new Error(
+          'Обновление вектора тезиса недоступно: не настроены embeddings или vectorStore',
+        );
+      }
+
+      const newVector = await embeddings.embed(input.text);
+      const previousVector = await vectorStore.getVector(existing._id);
+
+      await vectorStore.upsert([toVectorPoint(existing, input.text)], [newVector]);
+
+      let document: StatementDocument | null;
+
+      try {
+        document = await statements.findOneAndUpdate(
+          { _id: existing._id },
+          { $set: { text: input.text, updatedAt: currentDate() } },
+          { returnDocument: 'after' },
+        );
+      } catch (error) {
+        await restoreVector(vectorStore, toVectorPoint(existing, existing.text), previousVector);
+        throw error;
+      }
 
       if (document === null) {
+        await restoreVector(vectorStore, toVectorPoint(existing, existing.text), previousVector);
         throw notFoundError('Statement');
       }
 

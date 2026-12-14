@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../../test-support/app.js';
 
 interface SourceIdData {
@@ -261,6 +261,21 @@ describe('statements GraphQL module [integration]', () => {
     };
   }
 
+  async function indexTestStatement(id: string, text: string, sourceId: string): Promise<void> {
+    const vector = await testApp.app.embeddings.embed(text);
+
+    await testApp.app.qdrant.client.upsert(testApp.app.qdrant.collection, {
+      wait: true,
+      points: [
+        {
+          id,
+          vector,
+          payload: { sourceId, researchId: null, authorId: null },
+        },
+      ],
+    });
+  }
+
   it('returns statements of an accessible source sorted by order with nested author', async () => {
     const sourceId = await createSource();
     const seeded = await seedStatements(sourceId);
@@ -323,10 +338,16 @@ describe('statements GraphQL module [integration]', () => {
     expect(response.data?.source?.statements).toHaveLength(3);
   });
 
-  it('updates statement text and updatedAt', async () => {
+  it('updates statement text, updatedAt and the Qdrant vector', async () => {
     const sourceId = await createSource();
     const seeded = await seedStatements(sourceId);
 
+    await indexTestStatement(seeded.second.id, seeded.second.text, sourceId);
+    const oldVector = await testApp.app.qdrant.client.retrieve(testApp.app.qdrant.collection, {
+      ids: [seeded.second.id],
+      with_payload: false,
+      with_vector: true,
+    });
     const response = await testApp.graphql<UpdateStatementData>(
       UPDATE_STATEMENT_TEXT_MUTATION,
       { id: seeded.second.id, text: 'Новый текст тезиса' },
@@ -345,6 +366,70 @@ describe('statements GraphQL module [integration]', () => {
     expect(new Date(response.data?.updateStatementText.updatedAt ?? 0).getTime()).toBeGreaterThan(
       new Date(seeded.second.updatedAt).getTime(),
     );
+
+    const points = await testApp.app.qdrant.client.retrieve(testApp.app.qdrant.collection, {
+      ids: [seeded.second.id],
+      with_payload: true,
+      with_vector: true,
+    });
+    const point = points[0] as
+      | {
+          readonly vector?: unknown;
+          readonly payload?: Record<string, unknown> | null;
+        }
+      | undefined;
+
+    const oldPoint = oldVector[0] as { readonly vector?: unknown } | undefined;
+
+    expect(point?.vector).toBeDefined();
+    expect(point?.vector).not.toEqual(oldPoint?.vector);
+    expect(point?.payload).toMatchObject({
+      sourceId,
+      researchId: null,
+      authorId: seeded.second.authorId,
+    });
+  });
+
+  it('keeps statement text and vector when recomputing the embedding fails', async () => {
+    const sourceId = await createSource();
+    const seeded = await seedStatements(sourceId);
+
+    await indexTestStatement(seeded.second.id, seeded.second.text, sourceId);
+    const before = await testApp.app.qdrant.client.retrieve(testApp.app.qdrant.collection, {
+      ids: [seeded.second.id],
+      with_payload: false,
+      with_vector: true,
+    });
+    const embedSpy = vi
+      .spyOn(testApp.app.embeddings, 'embed')
+      .mockRejectedValueOnce(new Error('Embeddings are unavailable'));
+
+    try {
+      const response = await testApp.graphql<UpdateStatementData>(
+        UPDATE_STATEMENT_TEXT_MUTATION,
+        { id: seeded.second.id, text: 'Текст, который не обновится' },
+        userToken,
+      );
+
+      expect(response.data?.updateStatementText).toBeNull();
+      expect(response.errors?.[0]?.message).toContain('Embeddings are unavailable');
+    } finally {
+      embedSpy.mockRestore();
+    }
+
+    const stored = await testApp.app.mongo.db
+      .collection<StatementSeed>('statements')
+      .findOne({ _id: seeded.second.id });
+
+    expect(stored?.text).toBe(seeded.second.text);
+
+    const after = await testApp.app.qdrant.client.retrieve(testApp.app.qdrant.collection, {
+      ids: [seeded.second.id],
+      with_payload: false,
+      with_vector: true,
+    });
+
+    expect(after[0]?.vector).toEqual(before[0]?.vector);
   });
 
   it('does not allow a user to update a statement of a foreign source', async () => {

@@ -3,6 +3,8 @@ import { requireSourceAccess } from '../../graphql/authorization.js';
 import type { GraphQLContext } from '../../graphql/context.js';
 import { toValidationGraphQLError } from '../../graphql/errors.js';
 import { objectIdSchema } from '../../graphql/validation.js';
+import { createStatementsVectorStore } from '../../integrations/vector-store.js';
+import { createTaskEventsPublisher } from '../tasks/events.js';
 import { createNatsProcessingQueue } from './processing-queue.js';
 import { createSourcesService, type SourcesService } from './service.js';
 import {
@@ -48,6 +50,15 @@ function createService(context: GraphQLContext): SourcesService {
   return createSourcesService({
     db: context.app.mongo.db,
     queue: createNatsProcessingQueue(context.app.nats.jetstream),
+    vectorStore: createStatementsVectorStore(
+      context.app.qdrant.client,
+      context.app.qdrant.collection,
+    ),
+    taskEvents: createTaskEventsPublisher({
+      db: context.app.mongo.db,
+      pubsub: context.app.graphql.pubsub,
+      logger: context.app.log,
+    }),
   });
 }
 

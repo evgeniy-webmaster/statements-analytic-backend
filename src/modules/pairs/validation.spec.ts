@@ -1,10 +1,14 @@
+import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
+import { pairsTaskDocumentSchema, toTask } from '../analysis/validation.js';
 import {
   estimateAnalysisInputSchema,
   pairSearchResultMessageSchema,
   pairSearchTaskMessageSchema,
   startPairSearchInputSchema,
+  statementCandidatesInputSchema,
   statementPairsInputSchema,
+  statementsWithPairsInputSchema,
 } from './validation.js';
 
 const researchId = '507f1f77bcf86cd799439011';
@@ -22,16 +26,64 @@ describe('pairs validation', () => {
     expect(parsed).toMatchObject({ sortDesc: false, limit: 50, offset: 0 });
   });
 
-  it('rejects sensitivity outside 1–99', () => {
+  it('clamps pagination limits and offsets on pair panels', () => {
+    expect(
+      statementPairsInputSchema.parse({
+        researchId,
+        statementId,
+        type: 'CONTRADICTION',
+        limit: 500,
+        offset: -10,
+      }),
+    ).toMatchObject({ limit: 200, offset: 0 });
+    expect(
+      statementsWithPairsInputSchema.parse({
+        researchId,
+        type: 'CONTRADICTION',
+        limit: 500,
+        offset: -10,
+      }),
+    ).toMatchObject({ limit: 200, offset: 0 });
     expect(() =>
       statementPairsInputSchema.parse({
         researchId,
         statementId,
         type: 'CONTRADICTION',
-        pinned: true,
+        limit: 0,
       }),
-    ).not.toThrow();
+    ).toThrow();
+    expect(() =>
+      statementsWithPairsInputSchema.parse({
+        researchId,
+        type: 'CONTRADICTION',
+        limit: -1,
+      }),
+    ).toThrow();
+  });
 
+  it('rejects sensitivity outside 1–99 in all pair operations', () => {
+    expect(() =>
+      statementCandidatesInputSchema.parse({
+        researchId,
+        statementId,
+        sensitivity: 0,
+      }),
+    ).toThrow();
+    expect(() =>
+      statementCandidatesInputSchema.parse({
+        researchId,
+        statementId,
+        sensitivity: 100,
+      }),
+    ).toThrow();
+    expect(() =>
+      estimateAnalysisInputSchema.parse({
+        researchId,
+        statementIds: [statementId],
+        type: 'CONTRADICTION',
+        sensitivity: 0,
+      }),
+    ).toThrow();
     expect(() =>
       startPairSearchInputSchema.parse({
         researchId,
@@ -40,6 +92,14 @@ describe('pairs validation', () => {
         sensitivity: 100,
       }),
     ).toThrow();
+    expect(() =>
+      startPairSearchInputSchema.parse({
+        researchId,
+        statementIds: [statementId],
+        type: 'DOUBLE_STANDARD',
+        sensitivity: 1,
+      }),
+    ).not.toThrow();
   });
 
   it('requires at least one statement for estimate and start', () => {
@@ -60,6 +120,49 @@ describe('pairs validation', () => {
         sensitivity: 50,
       }),
     ).toThrow();
+  });
+
+  it('parses pair task documents with per-statement errors and nullable task errors', () => {
+    const document = pairsTaskDocumentSchema.parse({
+      _id: new ObjectId(),
+      kind: 'pairs_search',
+      researchId: new ObjectId(),
+      type: 'contradiction',
+      sensitivity: 50,
+      statements: [
+        {
+          statementId,
+          done: true,
+          error: 'Модель не смогла разобрать ответ',
+          candidates: [otherStatementId],
+        },
+      ],
+      done: true,
+      error: null,
+      errorKind: null,
+      estimate: { inputTokens: 10, outputTokens: 20 },
+      usage: {
+        inputTokens: 1,
+        cachedInputTokens: 2,
+        outputTokens: 3,
+        reasoningTokens: 4,
+      },
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const task = toTask(document);
+
+    expect(task).toMatchObject({
+      kind: 'pairs_search',
+      error: null,
+      errorKind: null,
+      statements: [
+        {
+          statementId,
+          done: true,
+          error: 'Модель не смогла разобрать ответ',
+        },
+      ],
+    });
   });
 
   it('validates strict pair search task and result envelopes', () => {

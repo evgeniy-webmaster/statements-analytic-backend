@@ -40,7 +40,14 @@ async function withValidation<TResult>(operation: () => Promise<TResult>): Promi
 }
 
 function createService(context: GraphQLContext): StatementsService {
-  return createStatementsService({ db: context.app.mongo.db });
+  return createStatementsService({
+    db: context.app.mongo.db,
+    embeddings: context.app.embeddings,
+    vectorStore: createStatementsVectorStore(
+      context.app.qdrant.client,
+      context.app.qdrant.collection,
+    ),
+  });
 }
 
 export const statementResolvers = {

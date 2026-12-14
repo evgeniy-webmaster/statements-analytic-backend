@@ -116,10 +116,17 @@ describe('searchResearchStatementsInputSchema', () => {
     expect(searchResearchStatementsInputSchema.parse({ researchId, query: '   ' }).query).toBe('');
   });
 
-  it('rejects a limit above 500 and a sensitivity outside 1–99', () => {
+  it('clamps a limit above 500 and rejects a non-positive limit', () => {
     const researchId = new ObjectId().toHexString();
 
-    expect(() => searchResearchStatementsInputSchema.parse({ researchId, limit: 501 })).toThrow();
+    expect(searchResearchStatementsInputSchema.parse({ researchId, limit: 501 }).limit).toBe(500);
+    expect(() => searchResearchStatementsInputSchema.parse({ researchId, limit: 0 })).toThrow();
+    expect(() => searchResearchStatementsInputSchema.parse({ researchId, limit: -1 })).toThrow();
+  });
+
+  it('rejects a sensitivity outside 1–99', () => {
+    const researchId = new ObjectId().toHexString();
+
     expect(() =>
       searchResearchStatementsInputSchema.parse({ researchId, sensitivity: 0 }),
     ).toThrow();
@@ -128,13 +135,13 @@ describe('searchResearchStatementsInputSchema', () => {
     ).toThrow();
   });
 
-  it('rejects a negative offset', () => {
-    expect(() =>
+  it('clamps a negative offset to zero', () => {
+    expect(
       searchResearchStatementsInputSchema.parse({
         researchId: new ObjectId().toHexString(),
         offset: -1,
-      }),
-    ).toThrow();
+      }).offset,
+    ).toBe(0);
   });
 });
 

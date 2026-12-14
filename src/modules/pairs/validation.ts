@@ -15,7 +15,18 @@ export const pairSensitivitySchema = z.number().int().min(1).max(99);
 
 const pairSearchQuerySchema = z.string().trim().max(10_000);
 
-export const pairPageLimitSchema = z.number().int().min(1).max(200);
+const PAIR_PAGE_LIMIT_MAX = 200;
+
+export const pairPageLimitSchema = z
+  .number()
+  .int()
+  .min(1)
+  .transform((value) => Math.min(value, PAIR_PAGE_LIMIT_MAX));
+
+export const pageOffsetSchema = z
+  .number()
+  .int()
+  .transform((value) => Math.max(value, 0));
 
 export const statementPairDocumentSchema = z
   .object({
@@ -112,7 +123,7 @@ export const statementPairsInputSchema = z
     pinned: z.boolean().nullable().optional(),
     sortDesc: z.boolean().default(false),
     limit: pairPageLimitSchema.default(50),
-    offset: z.number().int().nonnegative().default(0),
+    offset: pageOffsetSchema.default(0),
   })
   .strict();
 
@@ -126,7 +137,7 @@ export const statementsWithPairsInputSchema = z
     pinned: z.boolean().nullable().optional(),
     sortDesc: z.boolean().default(false),
     limit: pairPageLimitSchema.default(50),
-    offset: z.number().int().nonnegative().default(0),
+    offset: pageOffsetSchema.default(0),
   })
   .strict();
 

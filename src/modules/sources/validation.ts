@@ -6,7 +6,7 @@ export const sourceTypeSchema = z.enum(['text']);
 
 export type SourceType = z.infer<typeof sourceTypeSchema>;
 
-export const processingStatusSchema = z.enum(['new', 'processing', 'processed', 'failed']);
+export const processingStatusSchema = z.enum(['new', 'processing', 'processed']);
 
 export type ProcessingStatus = z.infer<typeof processingStatusSchema>;
 

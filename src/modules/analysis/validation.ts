@@ -67,42 +67,88 @@ export function addTokenUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
   };
 }
 
+export const taskKindSchema = z.enum(['statements_extract', 'pairs_search']);
+
+export type TaskKind = z.infer<typeof taskKindSchema>;
+
+export const taskErrorKindSchema = z.enum(['pipeline', 'terminated']);
+
+export type TaskErrorKind = z.infer<typeof taskErrorKindSchema>;
+
 export const taskStatementDocumentSchema = z
   .object({
     statementId: z.uuid(),
     done: z.boolean(),
+    error: z.string().min(1).nullable(),
     candidates: z.array(z.uuid()).optional(),
   })
   .strict();
 
 export type TaskStatementDocument = z.infer<typeof taskStatementDocumentSchema>;
 
-export const taskDocumentSchema = z
+export const taskStatementSchema = z
+  .object({
+    statementId: z.uuid(),
+    done: z.boolean(),
+    error: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export type TaskStatement = z.infer<typeof taskStatementSchema>;
+
+export const pairsTaskDocumentSchema = z
   .object({
     _id: z.instanceof(ObjectId),
+    kind: z.literal('pairs_search'),
     researchId: z.instanceof(ObjectId),
     type: pairTypeStorageSchema,
     sensitivity: z.number().int().min(1).max(99),
     statements: z.array(taskStatementDocumentSchema),
     done: z.boolean(),
     error: z.string().min(1).nullable(),
+    errorKind: taskErrorKindSchema.nullable(),
     estimate: tokenEstimateSchema,
     usage: tokenUsageSchema,
     createdAt: z.date(),
   })
   .strict();
 
+export type PairsTaskDocument = z.infer<typeof pairsTaskDocumentSchema>;
+
+export const extractTaskDocumentSchema = z
+  .object({
+    _id: z.instanceof(ObjectId),
+    kind: z.literal('statements_extract'),
+    sourceId: z.instanceof(ObjectId),
+    updatedAt: z.date(),
+    done: z.boolean(),
+    error: z.string().min(1).nullable(),
+    errorKind: taskErrorKindSchema.nullable(),
+    usage: tokenUsageSchema.nullable(),
+    createdAt: z.date(),
+  })
+  .strict();
+
+export type ExtractTaskDocument = z.infer<typeof extractTaskDocumentSchema>;
+
+export const taskDocumentSchema = z.discriminatedUnion('kind', [
+  pairsTaskDocumentSchema,
+  extractTaskDocumentSchema,
+]);
+
 export type TaskDocument = z.infer<typeof taskDocumentSchema>;
 
 export const taskSchema = z
   .object({
     id: z.string().min(1),
+    kind: taskKindSchema,
     researchId: z.string().min(1),
     type: pairTypeGraphQLSchema,
     sensitivity: z.number().int().min(1).max(99),
-    statements: z.array(taskStatementDocumentSchema),
+    statements: z.array(taskStatementSchema),
     done: z.boolean(),
     error: z.string().min(1).nullable(),
+    errorKind: taskErrorKindSchema.nullable(),
     estimate: tokenEstimateSchema,
     usage: tokenUsageSchema,
     createdAt: z.string().datetime(),
@@ -111,18 +157,21 @@ export const taskSchema = z
 
 export type Task = z.infer<typeof taskSchema>;
 
-export function toTask(document: TaskDocument): Task {
+export function toTask(document: PairsTaskDocument): Task {
   return taskSchema.parse({
     id: document._id.toHexString(),
+    kind: document.kind,
     researchId: document.researchId.toHexString(),
     type: toGraphQLPairType(document.type),
     sensitivity: document.sensitivity,
     statements: document.statements.map((statement) => ({
       statementId: statement.statementId,
       done: statement.done,
+      error: statement.error,
     })),
     done: document.done,
     error: document.error,
+    errorKind: document.errorKind,
     estimate: document.estimate,
     usage: document.usage,
     createdAt: document.createdAt.toISOString(),

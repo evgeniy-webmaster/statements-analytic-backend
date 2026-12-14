@@ -63,6 +63,20 @@ export async function ensureIndexes(db: Db): Promise<void> {
       key: { done: 1 },
       name: 'tasks_done',
     },
+    {
+      key: { kind: 1, researchId: 1, done: 1 },
+      name: 'tasks_pairs_active',
+    },
+    {
+      key: { kind: 1, sourceId: 1, done: 1 },
+      name: 'tasks_extract_active',
+    },
+    {
+      key: { sourceId: 1, updatedAt: 1 },
+      name: 'tasks_extract_source_updated_unique',
+      unique: true,
+      partialFilterExpression: { kind: 'statements_extract' },
+    },
   ]);
 
   await db.collection('authors').createIndexes([

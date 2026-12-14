@@ -8,11 +8,11 @@ import type {
   StatementsVectorStore,
 } from '../../integrations/vector-store.js';
 import {
-  taskDocumentSchema,
+  pairsTaskDocumentSchema,
   toStoragePairType,
   toTask,
   type PairTypeStorage,
-  type TaskDocument,
+  type PairsTaskDocument,
 } from '../analysis/validation.js';
 import { createStatementsService } from '../statements/service.js';
 import type { Statement, StatementDocument } from '../statements/validation.js';
@@ -134,7 +134,7 @@ export function createResearchesService(
   const statementsPairs = dependencies.db.collection<StatementPairRecord>(
     STATEMENTS_PAIRS_COLLECTION,
   );
-  const tasks = dependencies.db.collection<TaskDocument>(TASKS_COLLECTION);
+  const tasks = dependencies.db.collection<PairsTaskDocument>(TASKS_COLLECTION);
   const statementsService = createStatementsService({ db: dependencies.db });
 
   function currentDate(): Date {
@@ -260,10 +260,10 @@ export function createResearchesService(
     }
 
     const taskDocuments = await tasks
-      .find({ researchId: parsed._id })
+      .find({ researchId: parsed._id, kind: 'pairs_search' })
       .sort({ createdAt: -1, _id: -1 })
       .toArray();
-    const researchTasks = taskDocuments.map((task) => taskDocumentSchema.parse(task));
+    const researchTasks = taskDocuments.map((task) => pairsTaskDocumentSchema.parse(task));
     const pairRecords: AnalysisPairRecord[] = (
       await statementsPairs.find({ researchId: parsed._id }).toArray()
     ).map((pair) => ({ statementId: pair.statement1Id, type: pair.type }));

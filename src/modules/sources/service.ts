@@ -1,6 +1,9 @@
-import { ObjectId, type Db, type Filter, type UpdateFilter } from 'mongodb';
+import { MongoServerError, ObjectId, type Db, type Filter, type UpdateFilter } from 'mongodb';
 import type { AccessScope } from '../../graphql/authorization.js';
 import { conflictError, notFoundError } from '../../graphql/errors.js';
+import type { StatementsVectorStore } from '../../integrations/vector-store.js';
+import { extractTaskDocumentSchema, type ExtractTaskDocument } from '../analysis/validation.js';
+import { removeSourceFromResearches } from './archive-cleanup.js';
 import type { ProcessingQueue } from './processing-queue.js';
 import {
   processingStatusSchema,
@@ -14,10 +17,20 @@ import {
 } from './validation.js';
 
 const SOURCES_COLLECTION = 'sources';
+const STATEMENTS_COLLECTION = 'statements';
+const TASKS_COLLECTION = 'tasks';
+
+const ARCHIVED_PROCESSING_ERROR = 'Обработка прервана архивацией источника';
+
+export interface SourceTaskEvents {
+  notifySourceChanged(sourceId: ObjectId | string): Promise<void>;
+}
 
 export interface SourcesServiceDependencies {
   readonly db: Db;
   readonly queue: ProcessingQueue;
+  readonly vectorStore: StatementsVectorStore;
+  readonly taskEvents: SourceTaskEvents;
   readonly now?: () => Date;
 }
 
@@ -58,8 +71,14 @@ function querySourceFilter(id: string, scope: AccessScope): Filter<SourceDocumen
   return { ...sourceFilter(id, scope), isArchived: false };
 }
 
+function isDuplicateKeyError(error: unknown): boolean {
+  return error instanceof MongoServerError && error.code === 11_000;
+}
+
 export function createSourcesService(dependencies: SourcesServiceDependencies): SourcesService {
   const collection = dependencies.db.collection<SourceDocument>(SOURCES_COLLECTION);
+  const statements = dependencies.db.collection<{ readonly _id: string }>(STATEMENTS_COLLECTION);
+  const tasks = dependencies.db.collection<ExtractTaskDocument>(TASKS_COLLECTION);
 
   function currentDate(): Date {
     return dependencies.now?.() ?? new Date();
@@ -158,14 +177,14 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
         throw notFoundError('Source');
       }
 
-      if (existing.processingStatus === 'processing') {
-        throw conflictError('Source processing is already running');
+      if (existing.processingStatus !== 'new') {
+        throw conflictError('Source processing cannot be started from its current status');
       }
 
       const document = await collection.findOneAndUpdate(
         {
           ...sourceFilter(id, scope),
-          processingStatus: { $in: ['new', 'failed'] },
+          processingStatus: 'new',
         },
         {
           $set: {
@@ -180,13 +199,58 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
         throw conflictError('Source processing cannot be started from its current status');
       }
 
+      let createdTaskId: ObjectId | null = null;
+
       try {
+        const existingTask = await tasks.findOne({
+          kind: 'statements_extract',
+          sourceId: document._id,
+          updatedAt: document.updatedAt,
+        });
+
+        if (existingTask === null) {
+          const candidate = extractTaskDocumentSchema.parse({
+            _id: new ObjectId(),
+            kind: 'statements_extract',
+            sourceId: document._id,
+            updatedAt: document.updatedAt,
+            done: false,
+            error: null,
+            errorKind: null,
+            usage: null,
+            createdAt: currentDate(),
+          });
+
+          try {
+            await tasks.insertOne(candidate);
+            createdTaskId = candidate._id;
+          } catch (error) {
+            if (!isDuplicateKeyError(error)) {
+              throw error;
+            }
+
+            const duplicate = await tasks.findOne({
+              kind: 'statements_extract',
+              sourceId: document._id,
+              updatedAt: document.updatedAt,
+            });
+
+            if (duplicate === null) {
+              throw error;
+            }
+          }
+        }
+
         await dependencies.queue.enqueue({
           sourceId: document._id.toHexString(),
           text: document.text,
           updatedAt: document.updatedAt.toISOString(),
         });
       } catch (error) {
+        if (createdTaskId !== null) {
+          await tasks.deleteOne({ _id: createdTaskId });
+        }
+
         await collection.updateOne(
           { _id: document._id, processingStatus: 'processing' },
           {
@@ -199,18 +263,56 @@ export function createSourcesService(dependencies: SourcesServiceDependencies): 
         throw error;
       }
 
+      await dependencies.taskEvents.notifySourceChanged(document._id);
+
       return toSource(sourceDocumentSchema.parse(document));
     },
 
     async archive(id: string, scope: AccessScope): Promise<boolean> {
-      const document = await collection.findOneAndUpdate(
+      const archivedDocument = await collection.findOneAndUpdate(
         sourceFilter(id, scope),
         { $set: { isArchived: true } },
         { returnDocument: 'after' },
       );
 
-      if (document === null) {
+      if (archivedDocument === null) {
         throw notFoundError('Source');
+      }
+
+      const source = sourceDocumentSchema.parse(archivedDocument);
+      const now = currentDate();
+      const statementDocuments = await statements
+        .find({ sourceId: source._id }, { projection: { _id: 1 } })
+        .toArray();
+      const statementIds = statementDocuments.map((statement) => statement._id);
+      const terminated = await tasks.updateMany(
+        {
+          kind: 'statements_extract',
+          sourceId: source._id,
+          done: false,
+        },
+        {
+          $set: {
+            done: true,
+            error: ARCHIVED_PROCESSING_ERROR,
+            errorKind: 'terminated',
+          },
+        },
+      );
+
+      if (terminated.modifiedCount > 0) {
+        await collection.updateOne(
+          { _id: source._id },
+          { $set: { processingStatus: processingStatusSchema.parse('processed') } },
+        );
+      }
+
+      await removeSourceFromResearches(dependencies.db, source._id, statementIds, now);
+
+      if (terminated.modifiedCount > 0) {
+        await statements.deleteMany({ sourceId: source._id });
+        await dependencies.vectorStore.deleteBySource(source._id.toHexString());
+        await dependencies.taskEvents.notifySourceChanged(source._id);
       }
 
       return true;
@@ -225,7 +327,6 @@ export interface SourcesProcessingServiceDependencies {
 export interface SourcesProcessingService {
   readonly findDocumentById: (id: string) => Promise<SourceDocument | null>;
   readonly markProcessed: (sourceId: string, processedAt: Date) => Promise<void>;
-  readonly markFailed: (sourceId: string) => Promise<void>;
 }
 
 export function createSourcesProcessingService(
@@ -257,13 +358,6 @@ export function createSourcesProcessingService(
             processedAt,
           },
         },
-      );
-    },
-
-    async markFailed(sourceId: string): Promise<void> {
-      await collection.updateOne(
-        { _id: new ObjectId(sourceId) },
-        { $set: { processingStatus: processingStatusSchema.parse('failed') } },
       );
     },
   };

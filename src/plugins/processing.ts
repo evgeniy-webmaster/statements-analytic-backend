@@ -9,19 +9,20 @@ import { createTaskEventsPublisher } from '../modules/tasks/events.js';
 
 const processingPlugin: FastifyPluginAsync = async (app) => {
   const vectorStore = createStatementsVectorStore(app.qdrant.client, app.qdrant.collection);
+  const taskEvents = createTaskEventsPublisher({
+    db: app.mongo.db,
+    pubsub: app.graphql.pubsub,
+    logger: app.log,
+  });
   const handler = createProcessingResultHandler({
     db: app.mongo.db,
     embeddings: app.embeddings,
     vectorStore,
+    taskEvents,
   });
   const consumer = await startProcessingConsumer({
     jetstream: app.nats.jetstream,
     handler,
-    logger: app.log,
-  });
-  const taskEvents = createTaskEventsPublisher({
-    db: app.mongo.db,
-    pubsub: app.graphql.pubsub,
     logger: app.log,
   });
   const pairHandler = createPairResultHandler({ db: app.mongo.db, taskEvents });

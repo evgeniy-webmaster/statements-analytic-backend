@@ -25,11 +25,17 @@ interface EstimateData {
 
 interface TaskData {
   readonly id: string;
+  readonly kind: string;
   readonly type: string;
   readonly sensitivity: number;
-  readonly statements: ReadonlyArray<{ readonly statementId: string; readonly done: boolean }>;
+  readonly statements: ReadonlyArray<{
+    readonly statementId: string;
+    readonly done: boolean;
+    readonly error: string | null;
+  }>;
   readonly done: boolean;
   readonly error: string | null;
+  readonly errorKind: string | null;
   readonly estimate: { readonly inputTokens: number; readonly outputTokens: number };
   readonly usage: {
     readonly inputTokens: number;
@@ -129,11 +135,13 @@ const START_SEARCH_MUTATION = `
       sensitivity: $sensitivity
     ) {
       id
+      kind
       type
       sensitivity
-      statements { statementId done }
+      statements { statementId done error }
       done
       error
+      errorKind
       estimate { inputTokens outputTokens }
       usage { inputTokens cachedInputTokens outputTokens reasoningTokens }
     }
@@ -145,11 +153,13 @@ const RESEARCH_TASKS_QUERY = `
     research(id: $id) {
       tasks {
         id
+        kind
         type
         sensitivity
-        statements { statementId done }
+        statements { statementId done error }
         done
         error
+        errorKind
         estimate { inputTokens outputTokens }
         usage { inputTokens cachedInputTokens outputTokens reasoningTokens }
       }
@@ -475,11 +485,13 @@ describe('pairs GraphQL module [integration]', () => {
     }
 
     expect(task).toMatchObject({
+      kind: 'pairs_search',
       type: 'CONTRADICTION',
       sensitivity: 50,
       done: false,
       error: null,
-      statements: [{ statementId: first, done: false }],
+      errorKind: null,
+      statements: [{ statementId: first, done: false, error: null }],
       usage: {
         inputTokens: 0,
         cachedInputTokens: 0,
@@ -645,7 +657,13 @@ describe('pairs GraphQL module [integration]', () => {
     const failed = await waitForTask(researchId, failedTask.id);
 
     expect(failed.done).toBe(true);
-    expect(failed.error).toBe('Модель не смогла разобрать ответ');
+    expect(failed.error).toBeNull();
+    expect(failed.errorKind).toBeNull();
+    expect(failed.statements[0]).toMatchObject({
+      statementId: second,
+      done: true,
+      error: 'Модель не смогла разобрать ответ',
+    });
   });
 
   it('pins, reorders, unpins pairs, updates notes and rejects TIME_SHIFT', async () => {

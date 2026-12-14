@@ -53,13 +53,24 @@ describe('searchStatementsInputSchema', () => {
     });
   });
 
-  it('rejects a limit above 100', () => {
-    expect(() =>
+  it('clamps a limit above 100 to 100', () => {
+    expect(
       searchStatementsInputSchema.parse({
         query: 'запрос',
         sourceId: new ObjectId().toHexString(),
         limit: 101,
-      }),
+      }).limit,
+    ).toBe(100);
+  });
+
+  it('rejects a non-positive limit', () => {
+    const sourceId = new ObjectId().toHexString();
+
+    expect(() =>
+      searchStatementsInputSchema.parse({ query: 'запрос', sourceId, limit: 0 }),
+    ).toThrow();
+    expect(() =>
+      searchStatementsInputSchema.parse({ query: 'запрос', sourceId, limit: -1 }),
     ).toThrow();
   });
 

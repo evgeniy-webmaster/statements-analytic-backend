@@ -58,6 +58,12 @@ describe('extractResultSchema', () => {
     ).toMatchObject({ error: 'Модель вернула невалидный результат', statements: [] });
   });
 
+  it('rejects an empty terminal error string', () => {
+    expect(() =>
+      extractResultSchema.parse({ sourceId, updatedAt, statements: [], error: '' }),
+    ).toThrow();
+  });
+
   it('rejects a non-UUID statement id', () => {
     expect(() =>
       extractResultSchema.parse({
